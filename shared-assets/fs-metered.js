@@ -14,7 +14,7 @@
 //     resumes and bills only what changed); after that, each document added or changed costs one;
 //   · a live document: one when it arrives, one each time it changes;
 //   · a one-off read (getDocs / getDoc) from the server: one per document (an empty answer costs one);
-//   · a write: one per document set, updated or deleted (batches and transactions included).
+//   · a write: one per document set or updated; a delete counted apart, as Firebase does.
 // What it is for: the page, the collection (document ids shown as *) and the fields it filters on,
 // e.g. "crm › leadViews/* (live)". shared-assets/usage-catalog.js says what each one is in words.
 import * as R from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
@@ -28,10 +28,10 @@ const liveSeen = (() => { try { return JSON.parse(localStorage.getItem(LKEY) || 
 const markLive = label => { liveSeen[label] = Date.now(); };
 const saveLive = () => { try { const now = Date.now(); for (const k of Object.keys(liveSeen)) if (now - liveSeen[k] > 2 * RESUME_MS) delete liveSeen[k]; localStorage.setItem(LKEY, JSON.stringify(liveSeen)); } catch (e) { /* no storage */ } };
 
-function tally(label, r, w) {
-  if (!r && !w) return;
-  const c = counts.get(label) || { r: 0, w: 0, n: 0 };
-  c.r += r; c.w += w; c.n += 1;
+function tally(label, r, w, d = 0) {
+  if (!r && !w && !d) return;
+  const c = counts.get(label) || { r: 0, w: 0, d: 0, n: 0 };
+  c.r += r; c.w += w; c.d += d; c.n += 1;
   counts.set(label, c);
 }
 // "leads/abc/notes" → "leads/*/notes"
@@ -102,13 +102,13 @@ export async function getDocsFromServer(q, ...a) { const s = await R.getDocsFrom
 // ── Writes ──
 export function setDoc(ref, ...a) { tally(labelOf(ref, 'write'), 0, 1); return R.setDoc(ref, ...a); }
 export function updateDoc(ref, ...a) { tally(labelOf(ref, 'write'), 0, 1); return R.updateDoc(ref, ...a); }
-export function deleteDoc(ref, ...a) { tally(labelOf(ref, 'write'), 0, 1); return R.deleteDoc(ref, ...a); }
+export function deleteDoc(ref, ...a) { tally(labelOf(ref, 'write'), 0, 0, 1); return R.deleteDoc(ref, ...a); }
 export function addDoc(ref, ...a) { tally(labelOf(ref, 'write'), 0, 1); return R.addDoc(ref, ...a); }
 export function writeBatch(db, ...a) {
   const b = R.writeBatch(db, ...a);
   const ops = [];
-  const wrap = k => (ref, ...x) => { ops.push(ref); b[k](ref, ...x); return proxy; };
-  const proxy = { set: wrap('set'), update: wrap('update'), delete: wrap('delete'), commit: () => { ops.forEach(r => tally(labelOf(r, 'write'), 0, 1)); return b.commit(); } };
+  const wrap = k => (ref, ...x) => { ops.push([ref, k]); b[k](ref, ...x); return proxy; };
+  const proxy = { set: wrap('set'), update: wrap('update'), delete: wrap('delete'), commit: () => { ops.forEach(([r, k]) => tally(labelOf(r, 'write'), 0, k === 'delete' ? 0 : 1, k === 'delete' ? 1 : 0)); return b.commit(); } };
   return proxy;
 }
 export function runTransaction(db, fn, ...a) {
@@ -117,7 +117,7 @@ export function runTransaction(db, fn, ...a) {
       get: async ref => { const s = await tx.get(ref); tally(labelOf(ref, 'transaction'), 1, 0); return s; },
       set: (ref, ...x) => { tally(labelOf(ref, 'transaction'), 0, 1); tx.set(ref, ...x); return w; },
       update: (ref, ...x) => { tally(labelOf(ref, 'transaction'), 0, 1); tx.update(ref, ...x); return w; },
-      delete: ref => { tally(labelOf(ref, 'transaction'), 0, 1); tx.delete(ref); return w; },
+      delete: ref => { tally(labelOf(ref, 'transaction'), 0, 0, 1); tx.delete(ref); return w; },
     };
     return fn(w);
   }, ...a);

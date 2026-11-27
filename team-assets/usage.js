@@ -8,7 +8,7 @@ import { describe } from '../shared-assets/usage-catalog.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => Number(n || 0).toLocaleString('en-IN');
-const FREE_READS = 50000, FREE_WRITES = 20000;
+const FREE_READS = 50000, FREE_WRITES = 20000, FREE_DELETES = 20000;
 let days = [], dayId = null, who = 'all', loaded = false, loading = false;
 
 const signedIn = () => new Promise(res => { const a = getAuth(); if (a.currentUser) return res(a.currentUser); const un = onAuthStateChanged(a, u => { if (u) { un(); res(u); } }); });
@@ -28,9 +28,9 @@ function dayWords(id) {
 }
 function rows(d) {
   const out = [];
-  Object.entries(d.srv || {}).forEach(([k, v]) => out.push({ side: 'Server', name: k, r: v.r || 0, w: v.w || 0, n: v.n || 0 }));
-  Object.entries(d.cli || {}).forEach(([k, v]) => out.push({ side: 'Page', name: k, r: v.r || 0, w: v.w || 0, n: v.n || 0 }));
-  return out.sort((a, b) => b.r - a.r || b.w - a.w);
+  Object.entries(d.srv || {}).forEach(([k, v]) => out.push({ side: 'Server', name: k, r: v.r || 0, w: v.w || 0, d: v.d || 0, n: v.n || 0 }));
+  Object.entries(d.cli || {}).forEach(([k, v]) => out.push({ side: 'Page', name: k, r: v.r || 0, w: v.w || 0, d: v.d || 0, n: v.n || 0 }));
+  return out.sort((a, b) => b.r - a.r || b.w - a.w || b.d - a.d);
 }
 function bar(n, max, cls) { return `<span class="u-bar ${cls || ''}" style="--p:${max ? Math.min(100, Math.round(100 * n / max)) : 0}%"></span>`; }
 
@@ -44,7 +44,7 @@ function render() {
   const d = days.find(x => x.id === dayId) || days[0];
   const tot = d.tot || {}, all = rows(d);
   const list = all.filter(x => who === 'all' || (who === 'srv' ? x.side === 'Server' : x.side === 'Page'));
-  const R = tot.r || 0, W = tot.w || 0, logW = d.logW || 0;
+  const R = tot.r || 0, W = tot.w || 0, logW = d.logW || 0, DL = tot.d || 0;
   const srvR = all.filter(x => x.side === 'Server').reduce((n, x) => n + x.r, 0), cliR = R - srvR;
   // Hours in Firebase's day order: 13 → 23, 00 → 12 (India time).
   const order = [...Array(24).keys()].map(i => String((13 + i) % 24).padStart(2, '0'));
@@ -57,8 +57,10 @@ function render() {
     <div class="u-tiles">
       <div class="u-tile"><b>${fmt(R)}</b><small>reads counted</small>${bar(R, FREE_READS, R > FREE_READS ? 'over' : '')}<small>${Math.round(100 * R / FREE_READS)}% of the free ${fmt(FREE_READS)}</small></div>
       <div class="u-tile"><b>${fmt(W + logW)}</b><small>writes (${fmt(logW)} of them this log)</small>${bar(W + logW, FREE_WRITES)}<small>${Math.round(100 * (W + logW) / FREE_WRITES)}% of the free ${fmt(FREE_WRITES)}</small></div>
+      <div class="u-tile"><b>${fmt(DL)}</b><small>deletes</small>${bar(DL, FREE_DELETES)}<small>${Math.round(100 * DL / FREE_DELETES)}% of the free ${fmt(FREE_DELETES)}</small></div>
       <div class="u-tile"><b>${fmt(srvR)}</b><small>reads by the server</small><small>${fmt(cliR)} by the pages</small></div>
     </div>
+    <p class="note">An e-mail goes to Thirumal when any of these passes 60% of its daily limit, and again every 4% after (reads: 30,000, 32,000, 34,000 …).</p>
     <p class="note">Compare with Firebase: <b>Firebase console → Firestore Database → Usage</b>, the same day. Firebase’s figure also includes its own console (browsing data there costs reads); the pages’ figures here are close estimates (a page cannot see exactly what Firebase bills).</p>
     <div class="card u-hours" aria-label="Reads per hour (India time)">
       ${order.map(h => { const v = ((d.hours || {})[h] || {}).r || 0; return `<div class="u-h" title="${h}:00 — ${fmt(v)} reads"><span style="--p:${Math.round(100 * v / hmax)}%"></span><small>${Number(h) % 3 ? '' : h}</small></div>`; }).join('')}
@@ -70,7 +72,7 @@ function render() {
       <div class="u-r u-th"><span>What</span><span>Times</span><span>Reads</span><span>Writes</span></div>
       ${list.length ? list.map(x => { const ds = describe(x.name); return `<div class="u-r">
         <span><b>${esc(ds.what || x.name)}</b><small><span class="tag">${x.side}</span> ${esc(x.name)}</small>${ds.tip ? `<small class="u-tip">${esc(ds.tip)}</small>` : ''}</span>
-        <span>${fmt(x.n)}</span><span><b>${fmt(x.r)}</b><small>${R ? Math.round(100 * x.r / R) : 0}%</small></span><span>${fmt(x.w)}</span></div>`; }).join('') : '<div class="empty">Nothing here for this day.</div>'}
+        <span>${fmt(x.n)}</span><span><b>${fmt(x.r)}</b><small>${R ? Math.round(100 * x.r / R) : 0}%</small></span><span>${fmt(x.w)}${x.d ? `<small>${fmt(x.d)} deleted</small>` : ''}</span></div>`; }).join('') : '<div class="empty">Nothing here for this day.</div>'}
     </div>`;
   $('uDay').addEventListener('change', e => { dayId = e.target.value; render(); });
   $('uReload').addEventListener('click', () => load(true));

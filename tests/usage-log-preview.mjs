@@ -7,7 +7,7 @@
 // Firestore library itself (api/_usage.js, AsyncLocalStorage) — both land in usageLog/{day};
 // Team & access → Database usage shows them ranked, in words. Owner, 27 Nov 2026.
 import { startStack } from './_agent-stack.mjs';
-import { track, usageDay } from '../api/_usage.js';
+import { track, usageDay, checkUsageAlert, alertMail, alertLevel } from '../api/_usage.js';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +51,23 @@ try {
   const cli = Object.keys(d.cli || {});
   ok('The pages’ counts reach the log, by page and collection', cli.some(k => /^myday › /.test(k)) && cli.some(k => /^messages › threads/.test(k)), cli);
   ok('…and add to the day’s total', d.tot.r > before, { before, now: d.tot.r });
+  // E-mails from 60% of each daily limit, then every 4% (owner, 27 Nov 2026).
+  ok('Reads: none below 30,000; 30,000 → first; 32,000 → next', alertLevel(29999, 50000) === -1 && alertLevel(30000, 50000) === 0 && alertLevel(31999, 50000) === 0 && alertLevel(32000, 50000) === 1);
+  ok('Writes / deletes: from 12,000, then every 800', alertLevel(11999, 20000) === -1 && alertLevel(12000, 20000) === 0 && alertLevel(12800, 20000) === 1);
+  const ref = S.db.collection('usageLog').doc(usageDay());
+  const real = await log();
+  await ref.set({ tot: { r: 29990, w: 500, d: 0 }, logW: 10 }, { merge: true });
+  ok('Below 60% everywhere: no e-mail', (await checkUsageAlert(S.db, Date.now(), { force: true })) === null);
+  await ref.set({ tot: { r: 30150 } }, { merge: true });
+  const a1 = await checkUsageAlert(S.db, Date.now(), { force: true });
+  ok('Reads past 30,000: the first e-mail (claimed once)', a1 && a1.kinds.join() === 'r' && (await log()).alerts.r === 0, a1);
+  ok('…not again for the same level', (await checkUsageAlert(S.db, Date.now(), { force: true })) === null);
+  await ref.set({ tot: { r: 32010, w: 12100 } }, { merge: true });
+  const a2 = await checkUsageAlert(S.db, Date.now(), { force: true });
+  ok('Reads past 32,000 and writes past 12,000: one e-mail for both', a2 && a2.kinds.sort().join() === 'r,w', a2);
+  const m = alertMail(await log(), ['r', 'w'], Date.now());
+  ok('The e-mail gives every limit, what uses the most, and the next levels', /Database reads today: 32,010 of the free 50,000/.test(m.subject) && /Writes: 12,110 of 20,000/.test(m.text) && /Approving or rejecting access requests/.test(m.text) && /34,000 reads, 12,800 writes/.test(m.text), m.text.slice(0, 600));
+  await ref.set({ tot: real.tot, logW: real.logW, alerts: { r: -1, w: -1, d: -1 } }, { merge: true });
   // The screen.
   const { page, ctx } = await S.as('swami', { viewport: { width: 1280, height: 900 } });
   await page.goto(S.BASE + '/team.html?tab=usage');
