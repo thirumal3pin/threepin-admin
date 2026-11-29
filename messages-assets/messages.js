@@ -158,6 +158,8 @@ function openChat(id, { push = false } = {}) {
   closeChat(true);
   openId = id;
   openThread = threads.find(t => t.id === id) || null;
+  // Team activity: time in this conversation (its name, never its messages).
+  if (window.PinActivity) window.PinActivity.focus('thread', id, (openThread && (openThread.title || openThread.type)) || 'Conversation');
   msgs = [];
   document.body.classList.add('chat-open');
   $('chat').hidden = false;
@@ -223,6 +225,7 @@ window.addEventListener('popstate', () => {
 function closeChat(silent, { fromHistory = false } = {}) {
   if (msgUnsub) msgUnsub(); if (reqUnsub) reqUnsub(); if (docUnsub) docUnsub();
   msgUnsub = reqUnsub = docUnsub = null; openId = null; openThread = null; openReq = null; replyTo = null; sideCard = null;
+  if (window.PinActivity) window.PinActivity.blur('thread');
   reqUnsubs.forEach(u => u()); reqUnsubs.clear(); reqs.clear();
   if (!silent) {
     $('chat').hidden = true; $('chat').innerHTML = ''; document.body.classList.remove('chat-open');
@@ -487,7 +490,7 @@ async function send() {
   const b = writeBatch(db);
   b.set(doc(collection(db, 'threads', t.id, 'messages')), msg);
   b.update(doc(db, 'threads', t.id), { lastAt: now, lastText: text.replace(/\s+/g, ' ').slice(0, 140), lastBy: me.email, ['reads.' + myKey]: now });
-  try { await b.commit(); }
+  try { await b.commit(); if (window.PinActivity) window.PinActivity.log('msg', { ft: 'thread', fi: t.id, fn: t.title || t.type || 'Conversation', x: reply ? 'a reply' : '' }); }
   catch (e) {
     toast('✗ Not sent — ' + (e.code === 'permission-denied' ? 'you are not in this conversation' : 'check your connection'));
     if (openThread && openThread.id === t.id) { ta.value = text; if (reply && !replyTo) { replyTo = reply; renderReplyBar(); } }
@@ -638,7 +641,7 @@ async function sendSide() {
   const b = writeBatch(db);
   b.set(doc(collection(db, 'threads', t.id, 'messages')), { kind: 'text', text: text.slice(0, 4000), at: now, by: me.email, replyTo: cardId });
   b.update(doc(db, 'threads', t.id), { lastAt: now, lastText: (label + text).replace(/\s+/g, ' ').slice(0, 140), lastBy: me.email, ['reads.' + myKey]: now });
-  try { await b.commit(); }
+  try { await b.commit(); if (window.PinActivity) window.PinActivity.log('msg', { ft: 'thread', fi: t.id, fn: t.title || t.type || 'Conversation', x: 'about ' + label.replace(/[:·\s]+$/, '') }); }
   catch (e) { toast('✗ Not sent — ' + (e.code === 'permission-denied' ? 'you are not in this conversation' : 'check your connection')); if (sideCard === cardId) ta.value = text; }
 }
 // Card buttons — in the chat and in the side panel alike.

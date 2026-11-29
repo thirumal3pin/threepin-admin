@@ -75,6 +75,7 @@ async function toggle() {
   $('meErr').textContent = '';
   try {
     const r = await att(out ? 'sign-out' : 'sign-in', { source: 'page' });
+    if (window.PinActivity) window.PinActivity.log(out ? 'attendance-out' : 'attendance-in', { x: 'Attendance page' });
     S.today = r.today; S.now = Date.now(); S.fetchedAt = Date.now();
     if (!out) rememberSignedIn(me.uid);
     drawMe();

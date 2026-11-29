@@ -427,7 +427,7 @@
         const r = await post({ action:'confirm', changeId: card.dataset.change, yes: act === 'yes' });
         row.innerHTML = r.status === 'applied' ? `<span class="easy-ok">✓ ${esc(r.done || 'Done')}</span>` : '<span class="easy-q">Not saved</span>';
         // Something changed: saved answers may be out of date, and a new follow-up belongs in the schedule.
-        if(r.status === 'applied'){ forgetAnswers(); refreshSchedule(true); }
+        if(r.status === 'applied'){ forgetAnswers(); refreshSchedule(true); if(window.PinActivity) window.PinActivity.log('easy-change', { x: String(r.done || '').slice(0, 100) }); }
       } catch(err){ row.innerHTML = `<span class="easy-err-text">${esc(err.message)}</span>`; }
     }
   });

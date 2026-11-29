@@ -2464,6 +2464,7 @@
         var r = await api('create', p);
         if (!r.id) throw new Error('The campaign was not created — try again');
         S.modal = null; S.busy.send = false; S.lastSentId = r.id;
+        if (window.PinActivity) window.PinActivity.log('campaign-sent', { ft: 'campaign', fi: r.id, fn: String(p.name || p.templateName || p.template || 'Campaign').slice(0, 60), x: ((r.counts && r.counts.total) || p.recipients.length) + ' recipients' });
         if (r.duplicate) toast('Already started — carrying on with the same campaign');
         await runSend(r.id, (r.counts && r.counts.total) || p.recipients.length, false, r.skipped || []);
       } catch (e) {

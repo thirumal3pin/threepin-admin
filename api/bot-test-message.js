@@ -4,6 +4,7 @@ import { easyPost, EASY_MODEL } from './_easy.js';
 import { agentPost } from './_agent.js';
 import { attendancePost } from './_attendance.js';
 import { matchPost } from './_match.js';
+import { activityPost } from './_activity.js';
 import { track, nameFor } from './_usage.js';
 
 // Two jobs in one function (Hobby plan: 12 functions):
@@ -12,6 +13,7 @@ import { track, nameFor } from './_usage.js';
 //   POST /api/easy              — Eåsy's ask box (rewritten here with ?op=easy, see vercel.json).
 //   POST /api/agent             — the agent layer: roles, team, agent settings (?op=agent, api/_agent.js).
 //   POST /api/attendance        — sign in / sign out, the admins' attendance board (?op=attendance, api/_attendance.js).
+//   POST /api/activity          — team activity: the pages' tracker, and Thirumal's review (?op=activity, api/_activity.js).
 export const maxDuration = 60;
 
 const MAX_TURNS = 3;          // a reply, plus at most two update_lead_info rounds before it
@@ -83,6 +85,7 @@ async function POST_raw(request) {
   if (op === 'agent') return agentPost(request);
   if (op === 'attendance') return attendancePost(request);
   if (op === 'match') return matchPost(request);
+  if (op === 'activity') return activityPost(request);
   return testChatPost(request);
 }
 

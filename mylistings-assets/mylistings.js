@@ -272,6 +272,7 @@ function stepper(x) {
 function openDetail(id, { edit = false } = {}) {
   const x = D.listings.find(l => l.id === id);
   if (!x) { toast('That listing is not one of yours, or it is gone'); return; }
+  if (window.PinActivity) window.PinActivity.focus('listing', id, x.name || x.title || x.propertyCode || '');
   const a = x.approval || {};
   // What this person may move it to (the server checks the same): never Approved (an admin's), Live
   // only once approved or for an inventory property open to everyone, Sold only from Approved/Live,

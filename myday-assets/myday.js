@@ -63,6 +63,7 @@ $('tabs').addEventListener('click', e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
   $('tab-today').hidden = tab !== 'today'; $('tab-history').hidden = tab !== 'history';
+  if (window.PinActivity) window.PinActivity.view(tab === 'history' ? 'history' : null, 'History');   // team activity: which tab
   render();
 });
 $('histRange').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; histRange = Number(b.dataset.r); document.querySelectorAll('#histRange .chip').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render(); });

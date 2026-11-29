@@ -434,12 +434,15 @@ function copy() {
   remember(); saveMap();
   const text = $('svmMsg').value, done = () => S && S.toast(S.mode === 'team' ? 'Team message copied — paste it in the site-visits group' : 'Site visit message copied');
   const fallback = () => { const ta = $('svmMsg'); ta.select(); try { document.execCommand('copy'); } catch (e) {} done(); };
+  if (window.PinActivity) window.PinActivity.log('visit-confirm-sent', { x: (S && S.mode === 'team' ? 'team message' : 'to the client') + ', copied' });
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 }
 function whatsapp() {
   remember(); saveMap();
   // The team message has no number: WhatsApp asks which chat — the site-visits group.
   const to = S && S.mode === 'team' ? '' : waNumber($('svmPhone').value);
+  // Team activity: the confirmation itself (not also a plain WhatsApp).
+  if (window.PinActivity) { window.PinActivity.log('visit-confirm-sent', { x: S && S.mode === 'team' ? 'team message, WhatsApp' : 'to the client, WhatsApp' }); window.__pinActSkipWa = true; }
   window.open(`https://wa.me/${to}?text=${encodeURIComponent($('svmMsg').value)}`, '_blank', 'noopener');
 }
 

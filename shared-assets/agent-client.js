@@ -63,6 +63,9 @@ export async function api(action, body = {}) {
   let j = {};
   try { j = await r.json(); } catch (e) { j = {}; }
   if (!r.ok || j.ok === false) { const err = new Error(j.error || 'Something went wrong — try again'); err.status = r.status; err.body = j; throw err; }
+  // Team activity: the server calls that are a person's work (approve, reject, ask for access, move a
+  // listing…) are logged once they succeed — one place for My Day, Messages, Team, listings, Match.
+  if (window.PinActivity) import('./activity-core.js').then(m => { const a = m.serverActionOf(action, body); if (a) window.PinActivity.log(a.a, a); }).catch(() => {});
   return j;
 }
 
@@ -201,6 +204,8 @@ export function openSheet(html, { onOpen, locked = false, label = '', wide = fal
     behind.forEach(el => { el.inert = false; });
     document.body.classList.remove('sheet-open');
     if (sheetClose === close) sheetClose = null;
+    // Team activity: a listing's sheet closed (not replaced by another sheet about it) = no longer open.
+    if (!keepHistory && window.PinActivity) window.PinActivity.blur('listing');
     if (before && before.focus) try { before.focus({ preventScroll: true }); } catch (e) { /* gone */ }
     if (!fromHistory && !keepHistory && history.state && history.state.sheet === token) {
       const done = () => { window.removeEventListener('popstate', done); resolve(); };

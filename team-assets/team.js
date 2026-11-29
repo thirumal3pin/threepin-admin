@@ -110,6 +110,7 @@ function showTab(name) {
   $('tab-agents').hidden = name !== 'agents';
   $('tab-requests').hidden = name !== 'requests';
   $('tab-usage').hidden = name !== 'usage';
+  if (window.PinActivity) window.PinActivity.view(name === 'people' ? null : name, { agents: 'What agents see', requests: 'Requests', usage: 'Database usage' }[name] || name);
   if (name === 'usage') document.dispatchEvent(new CustomEvent('team-usage-open'));
   if (name === 'requests') document.dispatchEvent(new CustomEvent('team-requests-open'));
   setDirty(dirty);

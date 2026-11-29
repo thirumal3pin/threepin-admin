@@ -7,6 +7,7 @@ import { rebuildLeadViews } from './_lead-views.js';
 import * as TM from '../shared-assets/task-model.js';
 import { campaignDigest, campaignDigestText, campaignDigestHtml } from './_campaign-loop.js';
 import { metaMorning } from './_meta-digest.js';
+import { takeSnapshot } from './_activity.js';
 import { track, nameFor } from './_usage.js';
 
 // The digest, then the day's lead-views rebuild (one transaction per view document): room for both.
@@ -489,6 +490,10 @@ async function GET_raw(request) {
       // switched off, requests nobody decided in a week expired. Its own try: it never stops a digest.
       try { const n = await sweepExpired(db, tenantId); if (n) summary.push({ tenantId, agentAccessTidied: n }); }
       catch (e) { console.error('followup-digest: agent access tidy-up for', tenantId, 'failed:', e); }
+      // Team activity: each person's follow-ups due today as they stand at 9 am (api/_activity.js), so a
+      // past day is judged on its own list. Once a day; its own try.
+      try { if (await takeSnapshot(db, tenantId, today, { ifMissing: true })) summary.push({ tenantId, activitySnapshot: true }); }
+      catch (e) { console.error('followup-digest: activity snapshot for', tenantId, 'failed:', e); }
       // Meta ad leads at 9 am (api/_meta-digest.js): the night's leads to their default person, and each
       // person's list of new / untouched / warm leads by e-mail. Once a day; its own try.
       if (s.lastMetaDigestDate !== today) {

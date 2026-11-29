@@ -1449,6 +1449,8 @@ function persist(x) {
 }
 function addHistory(x, type, text) {
   const entry = { id: newId('h'), type, text, at: Date.now(), by: currentUserEmail || 'team' };
+  // Team activity: every Shoot & Media change goes through here (stage moves, drag-and-drop included).
+  if (window.PinActivity) window.PinActivity.log('track:' + type, { ft: 'listing', fi: x.id, fn: x.name || x.title || x.propertyCode || '', x: String(text || '').replace(/<[^>]*>/g, '').slice(0, 110) });
   if (window.trackFirebase) window.trackFirebase.saveHistory(x.id, entry).catch(e => console.error('History save failed:', e));
   x.lastEvent = { text, at: entry.at, by: entry.by };
 }
@@ -2057,6 +2059,7 @@ let dpMode = 'full';
 function openDetail(id, mode) {
   const x = listings.find(l => l.id === id);
   if (!x) return;
+  if (window.PinActivity) window.PinActivity.focus('listing', id, x.name || x.title || x.propertyCode || '');
   if (mode === 'editor' || mode === 'full') dpMode = mode;
   else if (currentDetailId !== id || !document.getElementById('dp').classList.contains('open')) dpMode = 'full';
   document.getElementById('dp').classList.toggle('dp-ed', dpMode === 'editor' && !isSeriesCard(x));
@@ -2550,6 +2553,7 @@ window.editLink = editLink;
 function closeDetail(fromHistory) {
   const wasOpen = document.getElementById('dp').classList.contains('open');
   document.getElementById('dp').classList.remove('open');
+  if (window.PinActivity) window.PinActivity.blur('listing');
   if (wasOpen && fromHistory !== true && window.AppNav && window.AppNav.closeLayer) window.AppNav.closeLayer('dp');
   closeSellerPreview();
   currentDetailId = null;

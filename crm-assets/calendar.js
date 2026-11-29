@@ -497,6 +497,7 @@
         render();   // snap it home
         return;
       }
+      if (window.PinActivity) window.PinActivity.log('meeting-move', { ft: 'meeting', fi: d.id, fn: (d.block && d.block.textContent || '').trim().split('\n')[0].slice(0, 60), x: when });
       if (typeof showToast === 'function') showToast('Moved to ' + when + ' — everyone has been told');
       load(true);
     }).catch(function () {
@@ -1038,6 +1039,7 @@
         if (err) { err.textContent = (res && res.error) || 'Could not call it off'; err.classList.add('show'); }
         return;
       }
+      if (window.PinActivity) window.PinActivity.log('meeting-cancel', { ft: 'meeting', fi: id, fn: d.title || '' });
       closeEvent();
       if (typeof showToast === 'function') showToast('Called off — everyone invited has been told');
       load(true);
@@ -1165,6 +1167,7 @@
     }).then(function (r) { return r.json(); }).then(function (d) {
       go.disabled = false; go.textContent = editingId ? 'Save and tell everyone' : 'Send invitations';
       if (!d || !d.ok) return fail((d && (d.hint || d.error)) || 'Google would not take the booking.');
+      if (window.PinActivity) window.PinActivity.log(editingId ? 'meeting-move' : 'meeting-book', { ft: 'meeting', fi: d.eventId || editingId || String(at), fn: title, x: attendees.length + ' invited' });
       closeMeeting();
       if (typeof showToast === 'function') {
         var every = { daily: ' · every day', workdays: ' · every working day',

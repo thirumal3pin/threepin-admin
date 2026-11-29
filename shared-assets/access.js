@@ -158,7 +158,7 @@ function inboxToast(text, href) {
 
 function apply(a, { gatePage = true } = {}) {
   window.PinAccess = a;
-  const nav = { role: a.role, tabs: a.config ? a.config.tabs : null, actions: a.config ? a.config.actions : null };
+  const nav = { role: a.role, tabs: a.config ? a.config.tabs : null, actions: a.config ? a.config.actions : null, email: String(a.email || '').toLowerCase() };
   if (window.AppNav && window.AppNav.setAccess) window.AppNav.setAccess(nav);
   else window.__pinAccess = nav;
   document.dispatchEvent(new CustomEvent('pin-access', { detail: a }));
@@ -168,6 +168,11 @@ function apply(a, { gatePage = true } = {}) {
   // at most one server call per person per day, remembered on the device).
   if (a.tenantId && !window.__pinGated && auth.currentUser) {
     import('./attendance-prompt.js').then(m => m.maybePrompt({ ...a, user: auth.currentUser }, { page })).catch(() => {});
+  }
+  // Team activity: every page keeps a light log of screens, taps and work done, for the review page
+  // only Thirumal sees (shared-assets/activity-tracker.js, activity.html). Everyone, agents included.
+  if (a.tenantId && !window.__pinGated && auth.currentUser) {
+    import('./activity-tracker.js').then(m => m.startTracker({ uid: a.uid, email: a.email, user: auth.currentUser, page })).catch(() => {});
   }
 }
 
@@ -224,7 +229,7 @@ onAuthStateChanged(auth, async user => {
     const a = { uid: user.uid, at: Date.now(), role, email: user.email || '', config: null, tenantId: res.claims.tenantId || null };
     if (role === 'agent') a.config = (await agentSettings(user)).config || { tabs: [] };
     write(sessionStorage, SESSION, a);
-    write(localStorage, LAST, { uid: a.uid, role: a.role, tabs: a.config ? a.config.tabs : null, config: a.config });
+    write(localStorage, LAST, { uid: a.uid, role: a.role, tabs: a.config ? a.config.tabs : null, config: a.config, email: String(a.email || '').toLowerCase() });
     const WIPED = 'pin.agentWiped.' + user.uid;
     if (role !== 'agent') { try { localStorage.removeItem(WIPED); } catch (e) {} }   // a later spell as agent wipes again
     else if (!localStorage.getItem(WIPED) && !sessionStorage.getItem('pin.wipeTried')) {

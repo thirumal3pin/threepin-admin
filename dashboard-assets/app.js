@@ -1107,6 +1107,7 @@ function compareSelected(){
       </table></div>
     </div>`;
   currentDetailId=null;
+  if(window.PinActivity) window.PinActivity.blur('property');   // comparing is not one property open
   document.getElementById('dpHero').innerHTML='<div><div class="dp-builder-tag">Comparison Mode</div><h1 class="dp-title">Comparing '+comp.length+' Properties</h1></div>';
   document.querySelector('.dp-tabs').style.display='none';
   document.querySelector('.dp-hdr-actions').style.display='none';
@@ -1130,10 +1131,22 @@ function openDetail(id){
   pushDetailUrl(id);
 }
 
+// Team activity: which property a tap on the list was about.
+(window.__pinActivityResolvers = window.__pinActivityResolvers || []).push(el => {
+  let id = (el.closest('[data-id]') || {}).dataset?.id || (el.closest('[data-property]') || {}).dataset?.property || '';
+  if(!id){
+    const box = el.closest('tr, li, article, .pcard, .card, .q-row');
+    const html = (el.getAttribute('onclick') || '') + ' ' + (box && box.outerHTML.length < 20000 ? box.outerHTML : '');
+    id = (html.match(/openDetail\(\s*'([^']+)'/) || [])[1] || '';
+  }
+  const p = id && properties.find(x => x.id === id);
+  return p ? { ft: 'property', fi: p.id, fn: (p.propertyCode ? p.propertyCode + ' · ' : '') + (p.name || '') } : null;
+});
 function renderDetail(id){
   const p = properties.find(x=>x.id===id);
   if(!p) return false;
   currentDetailId = id;
+  if(window.PinActivity) window.PinActivity.focus('property', id, (p.propertyCode ? p.propertyCode + ' · ' : '') + (p.name || ''));   // team activity
   const ag = window.PinAgent, locked = !!ag && p._access === 'summary';
   dpAgentSig = ag ? agentSigOf(p) : null;
   dpMatchSig = ag ? agentMatchSig(p) : null;
@@ -1476,6 +1489,7 @@ function pushDetailUrl(id){
 }
 function hideDetailPanel(){
   document.getElementById('dp').classList.remove('open');
+  if(window.PinActivity) window.PinActivity.blur('property');
   currentDetailId = null;
 }
 // Close routes through the history stack so the Back button and the
@@ -1625,6 +1639,7 @@ async function addNoteInline(id){
   repaintNotes(id);
   try{
     await window.dashboardFirebase.savePropertyNote(id, entry);
+    if(window.PinActivity){ const pp = properties.find(x => x.id === id); window.PinActivity.log('property-note', { ft: 'property', fi: id, fn: pp ? (pp.propertyCode ? pp.propertyCode + ' · ' : '') + (pp.name || '') : '', x: (kind === 'note' ? '' : NOTE_KINDS[kind].label + ': ') + txt.slice(0, 90) }); }
     showToast(kind==='note' ? 'Note added' : `${NOTE_KINDS[kind].label} logged`);
   }catch(e){
     notes[id] = notes[id].filter(n=>n.id!==entry.id);
@@ -2245,6 +2260,10 @@ function changeStamp(p){
 // the only copy left afterwards); a failure is passed on instead of only noted.
 async function recordChanges(property, kind, diffs, extra, mustSave){
   if(!diffs.length) return;
+  // Team activity: every office change to a property passes here (add, edit, sold out, interest,
+  // missing data, map pin, delete) — one line each, with what changed.
+  if(window.PinActivity && property) window.PinActivity.log(kind === 'create' ? 'property-add' : kind === 'delete' ? 'property-delete' : 'property-edit',
+    { ft: 'property', fi: property.id, fn: (property.propertyCode ? property.propertyCode + ' · ' : '') + (property.name || ''), x: diffs.map(d => d.label || d.field).filter(Boolean).join(', ').slice(0, 110) });
   const at = Date.now();
   const by = (window.dashboardAuth && window.dashboardAuth.getUserEmail()) || '';
   const stamp = changeStamp(property);

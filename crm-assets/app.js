@@ -2268,6 +2268,7 @@ function persistLead(l){
 function logNote(l, note){
   l.notes = l.notes || [];
   l.notes.push(note);
+  if(window.PinActivity) window.PinActivity.log('note', { ft: 'lead', fi: l.id, fn: l.name, x: String(note.text || '').slice(0, 80) });
   l.noteCount = l.notes.length;
   l.lastNote = { text: note.text, createdAt: note.createdAt, by: note.by || null };
   // Returned so a caller can wait for the note to LAND before asking the AI to
@@ -2323,6 +2324,7 @@ async function regenerateSummaryNow(leadId){
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer '+idToken },
       body: JSON.stringify({ leadId })
     });
+    if(res.ok && l) if(window.PinActivity) window.PinActivity.log('ai-summary', { ft: 'lead', fi: l.id, fn: l.name });
     if(!res.ok){
       const e = await res.json().catch(()=>({}));
       showToast(e.error ? 'Summary failed: '+e.error : 'Summary failed');
@@ -2384,6 +2386,19 @@ async function runBackfillSummaries(){
 // ═══════ LEAD HISTORY LOG ═══════
 // text may contain <b> tags around already-escaped values for emphasis —
 // never pass raw user input directly, always escapeHtml() it first.
+// Team activity: which lead a tap on a list was about (a Call link on Daily task, a row's button).
+// The row's own lead id, or the id in one of its buttons (openDetail('…') and friends).
+(window.__pinActivityResolvers = window.__pinActivityResolvers || []).push(el => {
+  let id = (el.closest('[data-lead]') || {}).dataset?.lead || (el.closest('[data-lead-id]') || {}).dataset?.leadId || '';
+  if(!id){
+    const own = (el.getAttribute('onclick') || '') ;
+    const box = el.closest('.lcard, details, li, tr, article, .td-row, .fu-row, .lead-row, .card');
+    const html = own + ' ' + (box && box.outerHTML.length < 20000 ? box.outerHTML : '');
+    id = (html.match(/(?:openDetail|openFollowUpLogModal|noteCallStarted|markHandledUi|markMentionDone|quickFollowUp|openVisitDialog)\(\s*'([^']+)'/) || [])[1] || '';
+  }
+  const l = id && leads.find(x => x.id === id);
+  return l ? { ft: 'lead', fi: l.id, fn: l.name || '' } : null;
+});
 function addHistory(l, type, text){
   l.history = l.history || [];
   const now = Date.now();
@@ -2402,6 +2417,9 @@ function addHistory(l, type, text){
     by: currentUserEmail || l.updatedBy || null
   };
   l.history.push(event);
+  // Team activity (activity.html): who did what to which lead, and when. Not on a lead an agent may
+  // only read (the change is put back, so nothing was done).
+  if(window.PinActivity && !(window.crmFirebase && window.crmFirebase.isReadOnly && window.crmFirebase.isReadOnly(l.id))) window.PinActivity.log('h:' + type, { ft: 'lead', fi: l.id, fn: l.name, x: text });
   // Persist to the lead's history subcollection (instead of rewriting a
   // growing array on the parent). Assumes the parent lead doc exists — true
   // for every flow except the brand-new-lead path, which creates the parent
@@ -5095,6 +5113,9 @@ function createLeadFromForm(form){
   if(firstNote){ l.notes = [firstNote]; recomputeNoteMeta(l); }
   rememberProperty(form.enquiryType, form.propertyInterest);
   leads.unshift(l);
+  // Team activity: a new lead, and its first note (both written straight to the database here).
+  if(window.PinActivity) window.PinActivity.log('lead-create', { ft: 'lead', fi: l.id, fn: l.name, x: channelLabel(form.channel) });
+  if(firstNote) if(window.PinActivity) window.PinActivity.log('note', { ft: 'lead', fi: l.id, fn: l.name, x: String(firstNote.text || '').slice(0, 80) });
   showToast('✓ Enquiry saved');
   Promise.resolve(window.crmFirebase.saveLead(l)).then(() => {
     window.crmFirebase.saveHistory(l.id, createdEvent);
@@ -5209,6 +5230,7 @@ function deleteLead(id){
   const l = leads.find(x=>x.id===id);
   if(!l) return;
   if(!confirm(`Delete lead "${l.name}"? This cannot be undone.`)) return;
+  if(window.PinActivity) window.PinActivity.log('lead-delete', { ft: 'lead', fi: l.id, fn: l.name });
   leads = leads.filter(x=>x.id!==id);
   closeDetail();
   refreshAll();
@@ -5336,6 +5358,7 @@ async function runExport(){
   const stamp = new Date().toISOString().slice(0,10);
   const label = EXPORT_SCOPE_LABELS[scope] || 'all';
   XLSX.writeFile(wb, `3pin-leads-export-${label}-${stamp}.xlsx`);
+  if(window.PinActivity) window.PinActivity.log('export', { x: `leads: ${label}` });
   closeExportModal();
   showToast('✓ Export downloaded');
 }
@@ -5372,6 +5395,7 @@ function openDetail(id){
     if(typeof hideMentionMenu === 'function') hideMentionMenu();
   }
   currentDetailId = id;
+  if(window.PinActivity) window.PinActivity.focus('lead', id, l.name);   // team activity: time on this lead
   // Collect any accept/decline that came in since this lead was last looked at.
   refreshVisitReplies(id);
   healLeadRow(l);
@@ -6062,6 +6086,7 @@ function closeDetail(fromHistory){
   stashNoteDraft();
   const wasOpen = document.getElementById('dp').classList.contains('open');
   document.getElementById('dp').classList.remove('open');
+  if(window.PinActivity) window.PinActivity.blur('lead');
   if(wasOpen && fromHistory !== true && window.AppNav && window.AppNav.closeLayer) window.AppNav.closeLayer('dp');
   if(typeof closeAlerts === 'function') closeAlerts();   // the lead's bell menu lives on <body>
   currentDetailId = null;
@@ -6351,6 +6376,7 @@ function markMentionDone(leadId){
   const key = M.teamKey(currentUserEmail);
   if(!l.mentions || !l.mentions[key]) return;
   l.mentions = { ...l.mentions, [key]: { ...l.mentions[key], doneAt: Date.now() } };
+  if(window.PinActivity) window.PinActivity.log('mention-done', { ft: 'lead', fi: l.id, fn: l.name });
   persistLead(l);
   refreshAll();
   if(currentDetailId === leadId) renderStandSection(l);
@@ -6447,6 +6473,7 @@ function deleteNote(leadId, noteId){
   const l = leads.find(x=>x.id===leadId);
   if(!l) return;
   if(!confirm('Delete this note? It cannot be brought back.')) return;
+  if(window.PinActivity) window.PinActivity.log('note-delete', { ft: 'lead', fi: l.id, fn: l.name });
   l.notes = (l.notes||[]).filter(n=>n.id!==noteId);
   recomputeNoteMeta(l);
   l.updatedAt = Date.now();

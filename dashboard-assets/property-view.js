@@ -402,6 +402,7 @@
   }
   function copyShareDetails(){
     const ta=document.getElementById('shareDetailsTa');
+    if(window.PinActivity) window.PinActivity.log('details-shared', { x: 'property details copied for a client' });
     ta.select();
     copyToClipboard(ta.value,'Copied to clipboard');
   }

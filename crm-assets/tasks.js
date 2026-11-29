@@ -349,6 +349,7 @@
     doc.visibleTo = T.visibleToFor(doc, cfg, tenant());
     doc.history = [T.historyEntry(me(), 'assigned it to ' + doc.assignees.map(nameOf).join(', '), now)];
     await window.crmTasks.create(doc);
+    if (window.PinActivity) window.PinActivity.log('task-create', { ft: 'task', fi: doc.id, fn: doc.title, x: 'for ' + doc.assignees.map(nameOf).join(', ') });
     close();
     toast('Task assigned to ' + nameOf(doc.primary) + '…');
     var r = await window.crmTasks.notify(doc.id, 'assigned', { added: doc.assignees });
@@ -389,6 +390,12 @@
     ['title', 'description', 'due'].forEach(function (k) { if ((before[k] || '') === (patch[k] || '')) delete patch[k]; });
     if (JSON.stringify(before.link || null) === JSON.stringify(patch.link || null)) delete patch.link;
     await window.crmTasks.update(d.id, patch);
+    if (window.PinActivity) {
+      var A = window.PinActivity, f = { ft: 'task', fi: d.id, fn: after.title || '' };
+      if (before.status !== after.status) A.log(after.status === 'done' ? 'task-done' : 'task-status', Object.assign({ x: T.STATUS_LABEL[after.status] }, f));
+      if (added.length) A.log('task-reassign', Object.assign({ x: 'to ' + added.map(nameOf).join(', ') }, f));
+      if (before.status === after.status && !added.length) A.log('task-status', Object.assign({ x: changes.join(', ').slice(0, 100) }, f));
+    }
     if (!opts || !opts.quiet) close();
     var msg = before.status !== after.status ? '“' + after.title + '” → ' + T.STATUS_LABEL[after.status] : 'Task saved';
     toast(msg);
@@ -430,7 +437,7 @@
     if (!draft || !draft.id) return;
     var t = tasks.find(function (x) { return x.id === draft.id; });
     if (!t || !confirm('Delete “' + t.title + '”? This cannot be undone.')) return;
-    try { await window.crmTasks.remove(t.id); close(); toast('Task deleted'); }
+    try { await window.crmTasks.remove(t.id); if (window.PinActivity) window.PinActivity.log('task-delete', { ft: 'task', fi: t.id, fn: t.title || '' }); close(); toast('Task deleted'); }
     catch (e) { showErr(['Could not delete — check your connection and try again.']); }
   }
 

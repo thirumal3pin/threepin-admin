@@ -398,6 +398,11 @@
     if (!MM()) { root.innerHTML = '<div class="ml-wrap"><div class="ml-empty">Loading…</div></div>'; setTimeout(render, 200); return; }
     var body = S.view === 'ml-setup' ? setupHtml() : S.view === 'ml-dupes' ? dupesHtml() : S.view === 'ml-analysis' ? analysisHtml() : leadsHtml();
     root.innerHTML = '<div class="ml-wrap">' + headHtml() + body + '</div>';
+    // Team activity (activity.html): time spent on the ad lead that is open.
+    if (window.PinActivity) {
+      var fo = S.view === 'meta-leads' && S.open && S.plan && S.plan.people.find(function (x) { return x.key === S.open; });
+      if (fo) window.PinActivity.focus('ad', fo.key, fo.name || ''); else window.PinActivity.blur('ad');
+    }
     if (S.view === 'ml-setup') attachPickers();
   }
   function headHtml() {
@@ -903,7 +908,7 @@
     var ad = rows.length ? rows[rows.length - 1].ad : '';
     var ch = S.changed[p.key];
     var status = (ch ? '<span class="ml-badge ' + (ch === 'new' ? 'info' : 'chg') + '" title="Since the last refresh">' + (ch === 'new' ? 'New' : 'Updated') + '</span> ' : '') + dueChip(p) + ' ' + waitingFlag(p) + ' ' + actionBadge(p);
-    return '<div class="ml-person' + (open ? ' open' : '') + (S.sel[p.key] ? ' sel' : '') + (p.team.assignedRaw ? '' : ' unas') + '">' +
+    return '<div class="ml-person' + (open ? ' open' : '') + (S.sel[p.key] ? ' sel' : '') + (p.team.assignedRaw ? '' : ' unas') + '" data-person="' + esc(p.key) + '">' +
       '<div class="ml-prow-w">' +
       '<label class="ml-pick1" title="Select"><input type="checkbox" ' + (S.sel[p.key] ? 'checked' : '') + ' onchange="MetaLeads.sel(' + js(p.key) + ',this.checked)"></label>' +
       '<button class="ml-prow" onclick="MetaLeads.toggle(' + js(p.key) + ')" aria-expanded="' + open + '">' + avatar(p) +
@@ -1084,8 +1089,16 @@
       '<div class="ml-wbtns"><button class="ml-btn primary sm" ' + (S.writing ? 'disabled' : '') + ' onclick="MetaLeads.saveRow(' + k + ')">Save row to the sheet</button> <button class="ml-btn sm" onclick="MetaLeads.editRow(null)">Cancel</button></div></div>';
   }
   // Write edits, tab by tab; each answer is put into the rows on screen at once (no re-read).
-  async function writeEdits(groups) {
-    var total = 0, conflicts = [], errs = [];
+  // Team activity: which ad lead a tap on the list was about (the row's person, or the one in a cell's onclick).
+  (window.__pinActivityResolvers = window.__pinActivityResolvers || []).push(function (el) {
+    if (!S.plan || !el.closest('#metaLeadsView')) return null;
+    var row = el.closest('[data-person]'), key = row ? row.getAttribute('data-person') : '';
+    if (!key) { var tr = el.closest('tr'); var m = tr && tr.outerHTML.match(/MetaLeads\.toggle\((?:&quot;|["'])([^"'&]+)/); key = m ? m[1] : ''; }
+    var p = key && S.plan.people.find(function (x) { return x.key === key; });
+    return p ? { ft: 'ad', fi: p.key, fn: p.name || '' } : null;
+  });
+  async function writeEdits(groups, how) {
+    var total = 0, conflicts = [], errs = [], wrote = {};
     S.writing = true; render();
     try {
       for (var key in groups) {
@@ -1103,11 +1116,34 @@
             });
           }
           total += (d.applied || []).length;
+          // Team activity: what was actually written, gathered per PERSON across their rows and tabs.
+          var applied = {};
+          (d.applied || []).forEach(function (a) { applied[a.metaId] = true; });
+          g.edits.forEach(function (ed) {
+            if (!applied[ed.metaId]) return;
+            var who = S.plan && S.plan.people.find(function (x) { return (x.enquiries || []).some(function (q) { return q.metaId === ed.metaId; }); });
+            var k = who ? who.key : ed.metaId;
+            var w = wrote[k] || (wrote[k] = { name: who ? who.name : '', what: {} });
+            w.what[{ log: 'note', nextfu: 'next follow-up', rating: 'rating', assigned: 'assigned' }[ed.field] || ed.header || 'a cell'] = true;
+          });
           conflicts = conflicts.concat(d.conflicts || []); errs = errs.concat(d.errors || []);
           if ((d.applied || []).length) g.done = true;
         } catch (e) { errs.push(e.message); }   // one tab failing does not stop the others
       }
     } catch (e) { errs.push(e.message); }
+    // One line per person: Take is its own action; a bulk change is ONE line (not a touch per lead);
+    // only assigning someone is not contacting them.
+    if (window.PinActivity) {
+      var keys = Object.keys(wrote);
+      if (how === 'bulk' && keys.length) {
+        var all = {}; keys.forEach(function (k) { Object.keys(wrote[k].what).forEach(function (w) { all[w] = true; }); });
+        window.PinActivity.log('ad-bulk', { x: keys.length + ' lead' + (keys.length > 1 ? 's' : '') + ': ' + Object.keys(all).join(', ') });
+      } else keys.forEach(function (k) {
+        var what = Object.keys(wrote[k].what);
+        var a = how === 'take' ? 'ad-take' : what.length === 1 && what[0] === 'assigned' ? 'ad-assign' : 'ad-work';
+        window.PinActivity.log(a, { ft: 'ad', fi: k, fn: wrote[k].name, x: what.join(', ') });
+      });
+    }
     S.writing = false;
     replan(); render();
     var op = S.open && S.plan && S.plan.people.find(function (x) { return x.key === S.open; }); if (op) maybeAutoBrief(op);
@@ -1755,7 +1791,7 @@
     copy: function (t) { try { navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast(t); } },
     agentLeads: function (agent) { S.f = Object.assign(blankF('untouched'), { agent: agent }); S.filter = 'all'; MetaLeads.go('meta-leads'); },
     adLeads: function (ad) { S.f = Object.assign(blankF('new'), { ad: ad }); S.filter = 'all'; MetaLeads.go('meta-leads'); },
-    brief: function (key) { if (S.brun[key]) return; S.bq = S.bq.filter(function (k) { return k !== key; }); S.bq.unshift(key); S.bTotal = S.bDone + S.bq.length + Object.keys(S.brun).length; pumpBriefs(key); render(); },
+    brief: function (key) { if (S.brun[key]) return; if (window.PinActivity) { var bp = S.plan && S.plan.people.find(function (x) { return x.key === key; }); window.PinActivity.log('ad-brief', { ft: 'ad', fi: key, fn: bp ? bp.name : '' }); } S.bq = S.bq.filter(function (k) { return k !== key; }); S.bq.unshift(key); S.bTotal = S.bDone + S.bq.length + Object.keys(S.brun).length; pumpBriefs(key); render(); },
     dtab: function (t) { S.dtab = t; render(); var d = document.querySelector('#metaLeadsView .ml-drawer.full'); if (d) d.scrollTop = 0; },
     closeLead: function () {
       if (isPhone() && history.state && history.state.mlLead) { history.back(); return; }
@@ -1788,7 +1824,7 @@
       if (!confirm((name ? 'Assign ' + list.length + ' lead' + (list.length > 1 ? 's' : '') + ' to ' + name : 'Clear the agent of ' + list.length + ' lead' + (list.length > 1 ? 's' : '')) + '? It is written in the Assigned to column of each lead’s row' + (S.prop === 'all' ? '' : ' for ' + S.prop) + '.')) { render(); return; }
       var groups = {};
       list.forEach(function (p) { rowsFor(p, S.prop).forEach(function (e) { if (!e.metaId) return; var c = firstCol(e, 'assigned'); addEdit(groups, e, { field: 'assigned', value: name, from: c ? cellOf(e, c.index) : '' }); }); });
-      writeEdits(groups).then(function (r) { if (!r.errors.length && !r.conflicts.length) S.sel = {}; render(); });
+      writeEdits(groups, list.length > 1 ? 'bulk' : null).then(function (r) { if (!r.errors.length && !r.conflicts.length) S.sel = {}; render(); });
     },
     // Take an unassigned lead: my name in Assigned to on each of its rows (only cells still empty).
     take: function (key) {
@@ -1801,13 +1837,13 @@
         if (!now) addEdit(groups, e, { field: 'assigned', value: name, from: '' });
       });
       if (!Object.keys(groups).length) { toast('Already assigned'); return; }
-      writeEdits(groups).then(function (r) { if (!r.errors.length && !r.conflicts.length) toast((p.name || 'The lead') + ' is yours — in My leads'); });
+      writeEdits(groups, 'take').then(function (r) { if (!r.errors.length && !r.conflicts.length) toast((p.name || 'The lead') + ' is yours — in My leads'); });
     },
     bulkRate: function (n) {
       var list = S.plan.people.filter(function (p) { return S.sel[p.key]; });
       var groups = {};
       list.forEach(function (p) { rowsFor(p, S.prop).forEach(function (e) { if (!e.metaId) return; var c = firstCol(e, 'rating'); addEdit(groups, e, { field: 'rating', value: String(n), from: c ? cellOf(e, c.index) : '' }); }); });
-      writeEdits(groups).then(function (r) { if (!r.errors.length && !r.conflicts.length) S.sel = {}; render(); });
+      writeEdits(groups, list.length > 1 ? 'bulk' : null).then(function (r) { if (!r.errors.length && !r.conflicts.length) S.sel = {}; render(); });
     },
     pickRate: function (btn, n) {
       var box = btn.parentNode, hid = box.querySelector('input'); var on = hid.value === String(n);

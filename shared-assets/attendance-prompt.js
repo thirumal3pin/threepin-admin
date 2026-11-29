@@ -92,6 +92,7 @@ function show(user, email, uid) {
     dlg.querySelector('#attPopErr').textContent = '';
     try {
       const r = await call(user, 'sign-in', { source: 'popup' });
+      if (window.PinActivity) window.PinActivity.log('attendance-in', { x: 'morning pop-up' });
       rememberSignedIn(uid);
       const at = r.today && r.today.openSince;
       dlg.dataset.done = '1';

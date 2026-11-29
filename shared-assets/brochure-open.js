@@ -175,6 +175,7 @@
 
   // Open one brochure. link: its Drive link (any form with the file id); name: the file name to use.
   function open(link, opts) {
+    if (window.PinActivity) window.PinActivity.log('brochure-opened', { x: String((opts && opts.name) || link || '').slice(0, 100) });
     const o = opts || {};
     showToast = o.toast || ownToast;
     getToken = o.getToken || defaultToken;

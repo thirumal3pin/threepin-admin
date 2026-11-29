@@ -30,6 +30,8 @@ export const USAGE_RULES = [
   [/^dashboard-summary/, 'The nightly dashboard summary e-mail (9:30 PM)'],
   [/^finance/, 'Finance (the 8 AM job and the Finance page)'],
   [/^attendance:/, 'Attendance sign-in and sign-out'],
+  [/^activity:log/, 'Team activity: every page sending its log (one write every few minutes per person)'],
+  [/^activity:/, 'Team activity page (Thirumal’s review)'],
   [/^(generate|backfill)|^lead-summary/, 'AI lead summaries'],
   [/^brochure/, 'Brochure links'],
   [/^(knowledge-sync|sync-inventory)/, 'Inventory sheet sync / bot knowledge'],

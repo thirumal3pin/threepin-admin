@@ -1948,6 +1948,7 @@ window.fin = {
 
     try {
       const r = await SY.save(key, vals);
+      if (window.PinActivity) window.PinActivity.log('finance-record', { x: String(label || key).slice(0, 80) });
       // From here the entry is committed. Whatever happens to the files next must never be
       // presented as "not saved".
       // A save that began on a statement line goes back to match that line.

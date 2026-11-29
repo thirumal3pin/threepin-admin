@@ -194,6 +194,13 @@
       note: 'Who can sign in, their role, and what agents see',
       adminOnly: true,
     },
+    {
+      // Everyone's screens, taps, work done and hours, with observations (activity.html,
+      // api/_activity.js). Thirumal only — the server checks the same list.
+      id: 'activity', label: 'Team activity', icon: 'fa-solid fa-chart-line', page: 'activity', nav: 'activity',
+      note: 'Who did what, when, and for how long',
+      onlyFor: ['thirumal@threepin.in'],
+    },
   ];
 
   // Where each console lives, and what a bare visit to it should open.
@@ -208,6 +215,7 @@
     track: { href: 'propertytrack.html', home: 'board' },
     team: { href: 'team.html', home: 'team' },
     attendance: { href: 'attendance.html', home: 'attendance' },
+    activity: { href: 'activity.html', home: 'activity' },
     match: { href: 'match.html', home: 'match' },
   };
 
@@ -230,7 +238,7 @@
   var access = (typeof window !== 'undefined' && window.__pinAccess) || (function () {
     try {
       var last = JSON.parse(localStorage.getItem('pin.access.last') || 'null');
-      return last && last.role ? { role: last.role, tabs: last.tabs || null, actions: (last.config && last.config.actions) || null } : { pending: true };
+      return last && last.role ? { role: last.role, tabs: last.tabs || null, actions: (last.config && last.config.actions) || null, email: last.email || '' } : { pending: true };
     } catch (e) { return null; }
   })();
 
@@ -281,6 +289,8 @@
   // an agent can actually read is decided by the database rules and the server.
   function allowed(entry, parent) {
     if (access && access.pending) return false;
+    // An entry for named people only (Team activity: Thirumal). The server checks again.
+    if (entry.onlyFor) return !!(access && access.email && entry.onlyFor.indexOf(String(access.email).toLowerCase()) >= 0);
     if (entry.adminOnly) return !!(access && access.role === 'admin');
     if (entry.everyone) return true;
     // An agents-only entry still obeys the actions an admin switched off (My listings).
@@ -739,6 +749,17 @@
     },
 
     setActive: setActive,
+    /* The view on screen, for the activity tracker (shared-assets/activity-tracker.js). */
+    current: function () {
+      if (!cfg || !active) return null;
+      for (var i = 0; i < MAP.length; i++) {
+        if (MAP[i].page !== cfg.console && !itemsOf(MAP[i]).some(function (x) { return x.page === cfg.console; })) continue;
+        if (MAP[i].id === active && MAP[i].page === cfg.console) return { id: active, label: MAP[i].label };
+        var list = itemsOf(MAP[i]);
+        for (var j = 0; j < list.length; j++) if (list[j].id === active) return { id: active, label: MAP[i].label + ' · ' + list[j].label };
+      }
+      return { id: active, label: '' };
+    },
     setUser: function (email) { if (cfg) { cfg.user = email; render(); } },
     /* From shared-assets/access.js once the role is known. */
     setAccess: function (a) {

@@ -245,6 +245,11 @@ async function run(base, { label = null, keepLabel = false } = {}) {
     // A name or number that found exactly one client: straight to their properties.
     if (r.mode === 'pick' && r.pick === 'lead' && (r.rows || []).length === 1) { openLead(r.rows[0]); return; }
     S.mode = r.mode; S.last = r; S.rows = r.rows || []; S.about = r.about || null; S.reading = r.reading || null; S.parked = null;
+    // Team activity: what was searched, and for whom (a lead's or a property's matches).
+    if (window.PinActivity && !keepLabel) {
+      window.PinActivity.log('match-search', { ...(base.leadId ? { ft: 'lead', fi: base.leadId } : base.propertyId ? { ft: 'property', fi: base.propertyId } : {}), fn: S.label || '', x: `${r.mode === 'clients' ? 'clients' : 'properties'}: ${(S.label || base.text || '').slice(0, 60)} → ${(r.rows || []).length} found` });
+      window.PinActivity.view(r.mode === 'clients' ? 'clients' : 'properties', r.mode === 'clients' ? 'Find clients' : 'Find properties');
+    }
     draw(r, { fresh: !keepLabel });
     if (!keepLabel) reveal(r);
   } catch (e) {
@@ -762,6 +767,7 @@ function shareText(row) {
 }
 // A phone shares through its own sheet (WhatsApp is one tap away); elsewhere the text is copied.
 async function share(text) {
+  if (window.PinActivity) { window.PinActivity.log('match-shared', { x: String(text || '').split('\n')[0].slice(0, 80) }); window.__pinActSkipShare = true; }
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
