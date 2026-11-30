@@ -244,6 +244,27 @@ t('the activity log reads like the owner’s example, one line per thing done', 
   ], L.join('\n'));
 });
 
+t('Meta ad leads count as leads worked: opened and updated', () => {
+  const ev = [
+    { k: 's', t: at(10), e: at(10, 30), p: 'crm', v: 'meta-leads', vl: 'Meta Ads Leads · Leads', a: 30 * MIN, i: 0 },
+    { k: 'e', t: at(10, 6), a: 'call', ft: 'ad', fi: 'k1', fn: 'Uma' },
+    { k: 'e', t: at(10, 7), a: 'ad-work', ft: 'ad', fi: 'k1', fn: 'Uma', x: 'rating → 4' },
+    { k: 'e', t: at(10, 8), a: 'call', ft: 'ad', fi: 'k2', fn: 'Swetha' },
+    { k: 'e', t: at(10, 9), a: 'ad-take', ft: 'ad', fi: 'k3', fn: 'Yaasin' },
+    { k: 's', t: at(10, 30), e: at(10, 32), p: 'crm', v: 'kanban', ft: 'lead', fi: 'L1', fn: 'Ravi', a: 2 * MIN, i: 0 },
+  ];
+  const R = C.analyseDay(ev, { now: at(18) });
+  assert.equal(R.k.adOpened, 3, 'called, written to or taken');
+  assert.equal(R.k.adUpdated, 2, 'a call or a write; taking is not an update');
+  assert.equal(R.k.leadsOpened, 1); assert.equal(R.k.leadsActed, 0);
+  assert.equal(R.k.allOpened, 4); assert.equal(R.k.allUpdated, 2);
+});
+t('a past day left signed in counts what was closed, not the days since', () => {
+  const R = C.analyseDay([{ k: 's', t: at(10), e: at(11), p: 'crm', v: 'kanban', a: H, i: 0 }],
+    { attendance: { firstIn: at(9), workedMs: 0, open: true, openSince: at(9) }, now: at(10) + 5 * 86400000, day: '2026-11-25' });
+  assert.equal(R.attendance.workedMs, 0);
+});
+
 t('words', () => {
   assert.equal(C.actionWords('h:stage'), 'Moved the stage');
   assert.equal(C.actionWords('h:something-new'), 'Lead: something new');

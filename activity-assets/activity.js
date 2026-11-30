@@ -126,7 +126,7 @@ function drawBoard() {
     if (!list.length) continue;
     const tb = document.createElement('tbody');
     tb.dataset.group = id;
-    tb.innerHTML = `<tr class="ac-grp"><th colspan="9" scope="colgroup">${esc(title)} <span class="ac-dim">${list.length}</span></th></tr>` + list.map(p => personRow(p, scale)).join('');
+    tb.innerHTML = `<tr class="ac-grp"><th colspan="10" scope="colgroup">${esc(title)} <span class="ac-dim">${list.length}</span></th></tr>` + list.map(p => personRow(p, scale)).join('');
     table.appendChild(tb);
   }
   sortPeople(false);
@@ -168,13 +168,14 @@ function personRow(p, scale) {
   const speed = sp.newLeads ? `${sp.newLeads}${sp.untouched ? ` · <span class="watch-t">${sp.untouched} no contact</span>` : ''}<div class="ac-sub">${sp.touched ? 'first reply ' + hm(sp.medianMs) : 'none recorded yet'}</div>` : '<span class="ac-dim">—</span>';
   return `<tr data-uid="${esc(p.uid)}" data-name="${esc(p.name)}" data-lvl="${worstF ? worstF.lvl : 'ok'}"
       data-flags="${(R.flags || []).filter(f => f.lvl === 'risk').length * 10 + (R.flags || []).filter(f => f.lvl === 'watch').length}"
-      data-touches="${R.touches || 0}" data-tph="${R.touchesPerHour || 0}" data-util="${R.utilBase === 'attendance' ? R.utilisation : -1}"
+      data-touches="${R.touches || 0}" data-leads="${(R.k && R.k.allUpdated) || 0}" data-tph="${R.touchesPerHour || 0}" data-util="${R.utilBase === 'attendance' ? R.utilisation : -1}"
       data-speed="${sp.newLeads ? (sp.untouched ? 9e12 : sp.medianMs) : -1}" data-first="${R.firstAt || 9e15}" class="${none ? 'none' : ''}">
     <th scope="row" data-label="Person"><button type="button" class="ac-open" data-uid="${esc(p.uid)}">${esc(p.name)}</button>${p.viewer ? ' <span class="ac-dim">(you)</span>' : ''}<div class="ac-sub">${esc(ROLE[p.role] || p.role)} ${devices}</div><div class="ac-obs">${obsCell(R.flags)}</div></th>
     <td data-label="Day">${dayCell}</td>
     <td data-label="Accounted time" class="ac-num">${none ? '—' : hm(R.accountedMs)}${none ? '' : valueBar(R, scale)}</td>
     <td data-label="Share of signed-in" class="ac-num ac-key3">${R.utilBase === 'attendance' && !none ? `<b>${share(R.utilisation)}</b>` : '<span class="ac-dim">—</span>'}</td>
     <td data-label="Touches" class="ac-num ac-key3"><b>${R.touches || 0}</b>${R.touchesPerHour ? `<div class="ac-sub">${R.touchesPerHour.toFixed(1)}/hr</div>` : ''}</td>
+    <td data-label="Leads worked" class="ac-num">${k.allOpened || 0} · ${k.allUpdated || 0}<div class="ac-sub">opened · updated${k.adOpened ? ` (Meta ${k.adOpened})` : ''}</div></td>
     <td data-label="New enquiries" class="ac-num">${speed}</td>
     <td data-label="Follow-ups" class="ac-num ac-key3">${fu}${due.followupsOverdue ? `<div class="ac-sub ${due.followupsOverdue >= 5 ? 'risk-t' : ''}">${due.followupsOverdue} overdue</div>` : ''}</td>
     <td data-label="Call taps · WA" class="ac-num">${k.calls || 0} · ${k.wa || 0}${R.callsOnLeads ? `<div class="ac-sub">${R.callsNoted} noted after</div>` : ''}</td>
@@ -184,7 +185,7 @@ function personRow(p, scale) {
 
 const SORTS = {
   flags: (a, b) => b.dataset.flags - a.dataset.flags || b.dataset.touches - a.dataset.touches,
-  touches: (a, b) => b.dataset.touches - a.dataset.touches, tph: (a, b) => b.dataset.tph - a.dataset.tph,
+  touches: (a, b) => b.dataset.touches - a.dataset.touches, leads: (a, b) => b.dataset.leads - a.dataset.leads, tph: (a, b) => b.dataset.tph - a.dataset.tph,
   util: (a, b) => b.dataset.util - a.dataset.util, speed: (a, b) => b.dataset.speed - a.dataset.speed,
   first: (a, b) => a.dataset.first - b.dataset.first, name: (a, b) => a.dataset.name.localeCompare(b.dataset.name),
 };
@@ -244,7 +245,7 @@ function drawPerson() {
     tile('Accounted time', hm(R.accountedMs), `${hm(R.activeMs)} app · ${hm(R.callMs)} calls · ${hm(R.visitMs)} visits${vsUsual(R.accountedMs, u.accountedMs, hm)}`),
     tile('Share of signed-in', R.utilBase === 'attendance' ? share(R.utilisation) : '—', R.utilBase === 'attendance' ? `team middle ${B && B.team.accounted ? pct(B.team.accounted) : '—'}${vsUsual(R.utilisation, u.utilisation, x => pct(x))}` : 'needs an attendance sign-in'),
     tile('Touches', String(R.touches), `${R.touchesPerHour ? R.touchesPerHour.toFixed(1) + ' an hour' : ''}${vsUsual(R.touches, u.touches, x => Math.round(x))}`),
-    tile('Leads', `${k.leadsOpened} <small>opened</small>`, `${k.leadsActed} acted on${R.avgLeadMs ? ' · ' + hm(R.avgLeadMs) + ' each' : ''}`),
+    tile('Leads worked', `${k.allOpened} <small>opened · ${k.allUpdated} updated</small>`, `CRM ${k.leadsOpened} opened, ${k.leadsActed} updated · Meta ${k.adOpened} opened, ${k.adUpdated} updated`),
     tile('First customer action', R.firstTouchAt ? clock(R.firstTouchAt) : '—', R.startLagMs != null ? hm(R.startLagMs) + ' after signing in' : `First in the app ${clock(R.firstAt)}`),
   ].join('');
   const sp = R.speed;
@@ -265,8 +266,8 @@ function drawPerson() {
     </div>
     ${sp && sp.newLeads ? `<section class="card ac-card" aria-labelledby="spT"><div class="pad"><h3 id="spT">New enquiries <span class="ac-dim">${sp.touched15} of ${sp.newLeads} within 15 min · ${sp.untouched} with no contact recorded</span></h3>
       <ul class="ac-visits">${sp.rows.map(r => `<li><b>${clock(r.createdAt)}</b> ${esc(r.name || r.id)} — ${r.firstAt ? `first contact ${clock(r.firstAt)} (${hm(r.waitMs)})${r.by && r.by !== person.email ? ' by ' + esc(r.by.split('@')[0]) : ''}` : (r.notYet ? '<span class="ac-dim">came in after 6:30 pm — due next morning</span>' : `<span class="watch-t">no contact recorded in the app${r.waitingMs ? ' · ' + hm(r.waitingMs) + ' since' : ''}</span>`)}</li>`).join('')}</ul></div></section>` : ''}
-    <section class="card ac-card" aria-labelledby="leadsT"><div class="pad"><h3 id="leadsT">Leads worked <span class="ac-dim">${k.leadsOpened} opened · ${k.leadsActed} acted on</span></h3>${itemsTable(R.leads, 'Lead', 'lead')}</div></section>
-    ${R.ads.length ? `<section class="card ac-card" aria-labelledby="adsT"><div class="pad"><h3 id="adsT">Ad leads <span class="ac-dim">${k.adWorked} worked</span></h3>${itemsTable(R.ads, 'Person', 'ad')}</div></section>` : ''}
+    <section class="card ac-card" aria-labelledby="leadsT"><div class="pad"><h3 id="leadsT">CRM leads worked <span class="ac-dim">${k.leadsOpened} opened · ${k.leadsActed} updated</span></h3>${itemsTable(R.leads, 'Lead', 'lead')}</div></section>
+    ${R.ads.length ? `<section class="card ac-card" aria-labelledby="adsT"><div class="pad"><h3 id="adsT">Meta ad leads worked <span class="ac-dim">${k.adOpened} opened · ${k.adUpdated} updated</span></h3>${itemsTable(R.ads, 'Person', 'ad')}</div></section>` : ''}
     ${R.props.length ? `<section class="card ac-card" aria-labelledby="propsT"><div class="pad"><h3 id="propsT">Properties looked at</h3>${itemsTable(R.props, 'Property', 'property')}</div></section>` : ''}
     <details class="card ac-card ac-more"><summary class="pad"><span>Where the time went · screens and tabs used <span class="ac-dim">${R.clicks} taps</span></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary><div class="pad">
       <div class="ac-cols"><div><h4>By kind of work</h4>${catList(R)}</div><div><h4>Gaps of 15 minutes or more</h4>${R.gaps.length ? `<ul class="ac-gaps">${R.gaps.map(g => `<li><b>${clock(g.from)} – ${clock(g.to)}</b> ${hm(g.ms)}${g.lunch ? ' (incl. ' + hm(g.lunch) + ' lunch)' : ''} · ${g.kind === 'idle' ? 'app open, untouched' : g.kind === 'away' ? 'out of the app' : 'untouched, then out of the app'}</li>`).join('')}</ul>` : '<p class="ac-dim">None.</p>'}</div></div>
@@ -405,7 +406,7 @@ function drawWeek() {
     ? `<button type="button" class="ac-dot" data-uid="${esc(p.uid)}" data-day="${d.day}" style="--h:${Math.max(8, Math.round(d.touches / maxT * 100))}%" title="${esc(dayLabel(d.day) + ': ' + d.touches + ' touches, ' + hm(d.accountedMs) + ' accounted')}" aria-label="${esc(dayLabel(d.day) + ': ' + d.touches + ' touches')}"><span></span></button>`
     : `<span class="ac-dot off" title="${esc(dayLabel(d.day) + ': not working')}"></span>`).join('')}</div>`;
   const trend = o => o.length >= 2 ? `${o[0]} → <b class="${o[o.length - 1] > o[0] ? 'risk-t' : o[o.length - 1] < o[0] ? 'good-t' : ''}">${o[o.length - 1]}</b>` : o.length ? String(o[0]) : '<span class="ac-dim">—</span>';
-  $('weekTable').innerHTML = `<thead><tr><th scope="col">Person</th><th scope="col">Touches by day</th><th scope="col">Days</th><th scope="col">Signed in / day</th><th scope="col">Accounted share</th><th scope="col">Touches / day</th><th scope="col">New enquiries</th><th scope="col">Follow-ups worked</th><th scope="col">Overdue</th></tr></thead>
+  $('weekTable').innerHTML = `<thead><tr><th scope="col">Person</th><th scope="col">Touches by day</th><th scope="col">Days</th><th scope="col">Signed in / day</th><th scope="col">Accounted share</th><th scope="col">Touches / day</th><th scope="col">Leads updated / day</th><th scope="col">New enquiries</th><th scope="col">Follow-ups worked</th><th scope="col">Overdue</th></tr></thead>
     <tbody>${order.map(p => `<tr>
       <th scope="row" data-label="Person">${esc(p.name)}${p.viewer ? ' <span class="ac-dim">(you)</span>' : ''}<div class="ac-sub">${esc(ROLE[p.role] || p.role)}</div>${p.recurring.length ? `<div class="ac-obs">${p.recurring.map(r => `<div class="ac-rec">${esc(r.title)} <span class="ac-chip ${r.n >= 3 ? 'watch' : ''}">${r.n}×</span></div>`).join('')}</div>` : ''}</th>
       <td data-label="Touches by day" class="ac-wide">${dots(p)}</td>
@@ -413,6 +414,7 @@ function drawWeek() {
       <td data-label="Signed in / day" class="ac-num">${p.avgWorkedMs ? hm(p.avgWorkedMs) : '—'}</td>
       <td data-label="Accounted share" class="ac-num">${p.accounted ? pct(p.accounted) : '—'}${p.accounted && T.accounted ? `<div class="ac-sub">team ${pct(T.accounted)}</div>` : ''}</td>
       <td data-label="Touches / day" class="ac-num ac-key3"><b>${p.present ? p.touchesPerDay.toFixed(1) : '—'}</b>${p.present && T.touchesPerDay ? `<div class="ac-sub ${p.touchesPerDay < T.touchesPerDay * 0.6 ? 'risk-t' : ''}">team ${T.touchesPerDay.toFixed(1)}</div>` : ''}</td>
+      <td data-label="Leads updated / day" class="ac-num">${p.present ? (p.leadsPerDay || 0).toFixed(1) : '—'}</td>
       <td data-label="New enquiries" class="ac-num">${p.speed ? `${p.speed.n}${p.speed.u ? ` · <span class="watch-t">${p.speed.u} no contact</span>` : ''}<div class="ac-sub">${p.speed.f} within 15 min${p.speed.m != null ? ' · middle ' + hm(p.speed.m) : ''}</div>` : '<span class="ac-dim">—</span>'}</td>
       <td data-label="Follow-ups worked" class="ac-num ac-key3">${p.followups ? (p.followups.handled != null ? `${p.followups.handled} of ${p.followups.due}` : `${p.followups.due} due`) : '<span class="ac-dim">—</span>'}</td>
       <td data-label="Overdue" class="ac-num">${trend(p.overdue)}</td>

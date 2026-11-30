@@ -283,7 +283,10 @@ export function analyseDay(events = [], ctx = {}) {
 
 function finish(R, ctx) {
   const att = ctx.attendance || null, now = ctx.now || Date.now();
-  const worked = att ? (Number(att.workedMs) || 0) + (att.open && att.openSince ? Math.max(0, now - att.openSince) : 0) : 0;
+  // A session still open counts up to now only on the day itself; a past day left signed in (a
+  // missed sign-out) counts what was closed, never the days since.
+  const live = !ctx.day || ctx.day === dayOf(now);
+  const worked = att ? (Number(att.workedMs) || 0) + (live && att.open && att.openSince ? Math.max(0, Math.min(now, att.openSince + 16 * 3600000) - att.openSince) : 0) : 0;
   R.attendance = att ? { firstIn: att.firstIn || null, lastOut: att.lastOut || null, workedMs: worked, open: !!att.open } : null;
   R.attendanceKept = ctx.attendanceKept !== false;
   const c = R.counts;
@@ -294,6 +297,12 @@ function finish(R, ctx) {
   R.k = {
     leadsOpened: R.leads.length,
     leadsActed: R.leads.filter(l => l.acted).length,
+    // Meta ad leads count as leads too: one called, opened or written to is a lead worked; one with a
+    // call, note, rating or follow-up written is a lead updated.
+    adOpened: R.ads.length,
+    adUpdated: R.ads.filter(a => a.actions.some(x => x.a === 'ad-work' || x.a === 'call' || x.a === 'wa')).length,
+    allOpened: R.leads.length + R.ads.length,
+    allUpdated: R.leads.filter(l => l.acted).length + R.ads.filter(a => a.actions.some(x => x.a === 'ad-work' || x.a === 'call' || x.a === 'wa')).length,
     notes: c.note || 0,
     stages: c['h:stage'] || 0,
     followupsSet: c['h:followup'] || 0,
@@ -368,8 +377,8 @@ export function flagsOf(R, ctx = {}) {
     else add('good', 'Every follow-up handled', `${due.followupsDue} due, all worked${est}.`, 'Keep it up.');
   }
   if (due.followupsOverdue >= 5) add('risk', 'Overdue follow-up backlog', `${due.followupsOverdue} follow-ups past their date on this person’s leads.`, 'Book 30 minutes a day to clear the backlog oldest first, until it is zero.');
-  if (k.leadsOpened >= 6 && k.leadsActed / k.leadsOpened < 0.4)
-    add('watch', 'Opening leads without acting', `Opened ${k.leadsOpened} leads; called, noted or moved ${k.leadsActed}.`, 'Work a list in order (Follow-ups → due today) and log something on every lead opened — even "no answer".');
+  if (k.allOpened >= 6 && k.allUpdated / k.allOpened < 0.4)
+    add('watch', 'Opening leads without acting', `Opened ${k.allOpened} leads (CRM and Meta); called, noted, rated or moved ${k.allUpdated}.`, 'Work a list in order (Follow-ups → due today) and log something on every lead opened — even "no answer".');
   if (R.callsOnLeads >= 3 && R.callsNoted / R.callsOnLeads < 0.5)
     add('watch', 'Calls without a note after', `${R.callsNoted} of ${R.callsOnLeads} call taps were followed by a note within 15 minutes.`, 'One line after every call: what they said and the next step. It is what the team and the AI brief rely on.');
   const act = R.activeMs || 1;

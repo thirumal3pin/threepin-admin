@@ -252,3 +252,6 @@
 .ac-log[data-show="clicks"] li:not([data-k="clicks"]):not(.ac-hr) { display: none; }
 .ac-feedbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 600px) { .ac-log li { grid-template-columns: 4.6em 1.2em 1fr; } .ac-log .ac-du { grid-column: 3; } }
+
+/* The detail of a log line (what was written, from → to) on its own line under it. */
+.ac-log .ac-tx .ac-sub { display: block; }

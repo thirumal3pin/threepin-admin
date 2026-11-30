@@ -321,6 +321,7 @@ async function week(db, user, body) {
       return { day: d, events: R.events, accountedMs: R.accountedMs, workMs: R.workMs, touches: R.touches, touchesPerHour: R.touchesPerHour,
         utilisation: R.utilBase === 'attendance' ? R.utilisation : null, workedMs: R.attendance ? R.attendance.workedMs : 0,
         firstAt: R.firstAt, overdue: R.due ? R.due.followupsOverdue : null, overdueKnown: !!(R.due && R.due.snapshot),
+        leadsOpened: R.k.allOpened, leadsUpdated: R.k.allUpdated,
         due: R.due ? R.due.followupsDue : 0, dueHandled: R.k.dueHandled, speed: R.speed && R.speed.newLeads ? { n: R.speed.newLeads, m: R.speed.rows.some(r => r.waitMs != null) ? R.speed.medianMs : null, u: R.speed.untouched, f: R.speed.touched15 } : null,
         flags: R.flags.filter(f => f.lvl !== 'good').map(f => f.title) };
     });
@@ -338,6 +339,7 @@ async function week(db, user, body) {
       avgAccountedMs: present.length ? sum(r => r.accountedMs) / present.length : 0,
       accounted: median(present.filter(r => r.utilisation != null && r.workedMs >= 2 * 3600000).map(r => Math.min(1, r.utilisation))),
       touchesPerDay: present.length ? sum(r => r.touches) / present.length : 0,
+      leadsPerDay: present.length ? sum(r => r.leadsUpdated) / present.length : 0,
       speed: sp.length ? { n: sp.reduce((s, r) => s + r.speed.n, 0), u: sp.reduce((s, r) => s + r.speed.u, 0), f: sp.reduce((s, r) => s + r.speed.f, 0), m: sp.some(r => r.speed.m != null) ? median(sp.filter(r => r.speed.m != null).map(r => r.speed.m)) : null } : null,
       followups: known.length ? { due: known.reduce((s, r) => s + r.due, 0), handled } : (due ? { due, handled: null } : null),
       overdue: rows.filter(r => r.overdueKnown).map(r => r.overdue),
