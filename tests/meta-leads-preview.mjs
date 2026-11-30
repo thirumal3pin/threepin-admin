@@ -171,7 +171,10 @@ try {
   // ── 1. A manager opens Setup: nothing mapped, nothing guessed ──
   let { page, ctx } = await openPage(browser);
   await waitText(page, '#metaLeadsView', /Lead sheets by property/);
-  ok('The rail has Meta Ads Leads with its four screens', await page.evaluate(() => ['meta-leads', 'ml-dupes', 'ml-analysis', 'ml-setup'].every(id => document.body.innerHTML.includes(`'${id}'`) || document.body.innerHTML.includes(`"${id}"`))));
+  // (Read from the menu's own definition: this stand-in sign-in carries no menu permissions, so the
+  // rail it draws is empty — the menu itself is checked in tests/appnav-preview.mjs.)
+  const navSrc = readFileSync(join(ROOT, 'shared-assets/appnav.js'), 'utf8');
+  ok('The rail has Meta Ads Leads with its four screens', /label: 'Meta Ads Leads'/.test(navSrc) && ['meta-leads', 'ml-dupes', 'ml-analysis', 'ml-setup'].every(id => navSrc.includes(`id: '${id}'`)));
   ok('The page says edits go to the sheet and nothing to the CRM', /written to the Google Sheet/.test(await text(page, '.ml-test')) && /Nothing is added to the CRM/.test(await text(page, '.ml-test')));
   await waitText(page, '.ml-avail', /Meta ad lead sheets the app can open/);
   ok('Nothing mapped: the Add panel is open, listing the Meta ad lead sheets the app can open (3), others folded (1)',
@@ -274,7 +277,8 @@ try {
   await page.waitForTimeout(300);
   const tileText = () => page.$$eval('.ml-tile', els => els.map(e => e.querySelector('.ml-tile-n').textContent.trim() + ' ' + e.querySelector('.ml-tile-l').textContent.trim()));
   const tiles = await tileText();
-  ok('All properties: 12 people (15 enquiries), 7 not assigned', tiles.includes('12 People (15 enquiries)') && tiles.includes('7 Not assigned'), tiles);
+  // 8, not 7, since e93fe55: a repeat enquiry is judged by its newest row — not assigned until someone takes it.
+  ok('All properties: 12 people (15 enquiries), 8 not assigned', tiles.includes('12 People (15 enquiries)') && tiles.includes('8 Not assigned'), tiles);
   ok('Revisited — priority 4, already in the CRM 4, would be new CRM leads 8', tiles.includes('4 Revisited — priority') && tiles.includes('4 Already in the CRM') && tiles.includes('8 Would be new CRM leads'), tiles);
   await shot(page, '4-leads-all');
   await clickText(page, '.ml-chip', 'KDBMC001');
@@ -566,7 +570,8 @@ try {
   await clickText(page, '.ml-layout button', 'Table');
   await page.waitForTimeout(250);
   const theads = await page.$$eval('.ml-table thead tr:first-child .ml-th', els => els.map(e => e.textContent.trim()));
-  ok('Table: Name, Phone, Property, Enquired, Ad, Assigned to, Rating, Remarks (in the sheet), Follow-ups, Contacted, CRM', JSON.stringify(theads.filter(h => !/^Details \d/.test(h))) === JSON.stringify(['Name', 'Phone', 'Property', 'Enquired', 'Ad', 'Assigned to', 'Rating', 'Remarks (in the sheet)', 'Follow-ups', 'Contacted', 'CRM']), theads);
+  // Status (b4aa90a) took Contacted's place; the e-mail has its own column (1b375a2).
+  ok('Table: Name, Status, Phone, Email, Property, Enquired, Ad, Assigned to, Rating, Remarks (in the sheet), Follow-ups, CRM', JSON.stringify(theads.filter(h => !/^Details \d/.test(h))) === JSON.stringify(['Name', 'Status', 'Phone', 'Email', 'Property', 'Enquired', 'Ad', 'Assigned to', 'Rating', 'Remarks (in the sheet)', 'Follow-ups', 'CRM']), theads);
   const colIx = label => theads.indexOf(label);
   const cellOf = async (name, col) => page.evaluate(([n, c]) => { const r = [...document.querySelectorAll('.ml-table tr.ml-tr')].find(tr => tr.children[1].textContent.includes(n)); return r ? r.children[c + 1].textContent.trim() : null; }, [name, col]);
   ok('The remarks already in the sheet are shown (Arjun: both sheets\' remarks)', /Sent exact location — gym, 2\.5 km from branch · Purpose: gym 50\/sqft/.test(await cellOf('Arjun', colIx('Remarks (in the sheet)'))), await cellOf('Arjun', colIx('Remarks (in the sheet)')));
@@ -627,6 +632,9 @@ try {
   // The team report.
   await page.evaluate(() => MetaLeads.go('ml-analysis'));
   await page.waitForTimeout(300);
+  // All time: the sample sheets are from 7 Nov 2026 and the Analysis period counts back from today.
+  await page.evaluate(() => MetaLeads.an('period', 'all'));
+  await page.waitForTimeout(300);
   const team = await page.$$eval('.ml-team-r:not(.ml-tt-h)', els => els.map(e => [...e.children].map(c => c.innerText.trim()).join('|')));
   ok('Team report: Thirumal now holds 6, Swami 2; nobody unassigned', /^Thirumal\|6\|/.test(team[0]) && team.some(t => /^Swami\|2\|/.test(t)) && !team.some(t => /^Not assigned/.test(t)), team);
   ok('Lead quality by ad is there', /Lead quality by ad/.test(await text(page, '#metaLeadsView')) && (await page.$$('.ml-ad-r:not(.ml-tt-h)')).length === 2);
@@ -656,7 +664,9 @@ try {
   await page.waitForFunction(() => !/Reading the sheets/.test(document.querySelector('#metaLeadsView').textContent), null, { timeout: 8000 }).catch(() => {});
   await page.evaluate(() => MetaLeads.go('meta-leads'));
   await page.waitForTimeout(300);
-  ok('…the leads are read on their own, and an agent starts on HIS leads, not-contacted first', (await page.$$('.ml-person')).length === 2 && await page.$eval('.ml-tools select', e => e.value) === '_mine' && await page.$$eval('.ml-tools select', els => els[els.length - 1].value) === 'next');
+  // Swami holds ONE lead here: Arjun's newest enquiry (Koyambedu, 6 Nov) is nobody's, and a repeat is
+  // judged by its newest row (e93fe55) - so only Parinita is his, until someone takes Arjun.
+  ok('…the leads are read on their own, and an agent starts on HIS leads, newest first (the page opens on newest first since 25 Nov)', (await page.$$('.ml-person')).length === 1 && await page.$eval('.ml-tools select', e => e.value) === '_mine' && await page.$$eval('.ml-tools select', els => els[els.length - 1].value) === 'new');
   await page.evaluate(() => MetaLeads.clearF());
   await page.waitForTimeout(200);
   ok('…and sees everyone with Clear filters', (await page.$$('.ml-person')).length === 12);
@@ -664,12 +674,12 @@ try {
   await page.evaluate(() => { MetaLeads.an('period', 'all'); MetaLeads.an('agent', ''); MetaLeads.go('ml-analysis'); });
   await page.waitForTimeout(300);
   const mine = await page.$$eval('.ml-team-r:not(.ml-tt-h)', r => r.map(x => x.children[0].innerText.trim()));
-  ok('Not a manager — Analysis: only their own leads (no agent filter, no one else\'s cards or rows)', !(await page.$('.ml-an-ctl select[data-an="agent"]')) && /Your leads/.test(await text(page, '.ml-an-ctl')) && !(await page.$('.ml-agk')) && mine.length === 1 && /Swami/.test(mine[0]) && /People 2\b/.test(await page.$$eval('.ml-ktile', t => t.map(x => x.innerText.replace(/\s+/g, ' ')).join(' | '))), mine);
+  ok('Not a manager — Analysis: only their own leads (no agent filter, no one else\'s cards or rows)', !(await page.$('.ml-an-ctl select[data-an="agent"]')) && /Your leads/.test(await text(page, '.ml-an-ctl')) && !(await page.$('.ml-agk')) && mine.length === 1 && /Swami/.test(mine[0]) && /People 1\b/.test(await page.$$eval('.ml-ktile', t => t.map(x => x.innerText.replace(/\s+/g, ' ')).join(' | '))), mine);
   await page.evaluate(() => MetaLeads.go('meta-leads'));
   await page.waitForTimeout(300);
   // ── 10b. The agent: my leads, a follow-up after the call ──
   // The switch: My leads / Unassigned / All, and Take.
-  ok('The switch: My leads 2 · Unassigned · All 12', /My leads 2/.test(await text(page, '.ml-sw')) && /All 12/.test(await text(page, '.ml-sw')), await text(page, '.ml-sw'));
+  ok('The switch: My leads 1 · Unassigned · All 12', /My leads 1/.test(await text(page, '.ml-sw')) && /All 12/.test(await text(page, '.ml-sw')), await text(page, '.ml-sw'));
   await page.locator('.ml-sw button', { hasText: 'Unassigned' }).click();
   await page.waitForTimeout(250);
   const freeN = Number((await text(page, '.ml-sw button.on .ml-n'))), freeNfromSwitch = freeN;
@@ -680,14 +690,14 @@ try {
   await page.locator('.ml-person .ml-take').first().click();
   await page.waitForFunction(() => !/Writing…/.test(document.querySelector('#metaLeadsView').textContent), null, { timeout: 8000 });
   await page.waitForTimeout(300);
-  ok('Take: ' + taken + ' leaves Unassigned and is in My leads (3)', !(await page.$$eval('.ml-person .ml-name', els => els.map(e => e.childNodes[0].textContent.trim()))).includes(taken) && /My leads 3/.test(await text(page, '.ml-sw')), await text(page, '.ml-sw'));
+  ok('Take: ' + taken + ' leaves Unassigned and is in My leads (2)', !(await page.$$eval('.ml-person .ml-name', els => els.map(e => e.childNodes[0].textContent.trim()))).includes(taken) && /My leads 2/.test(await text(page, '.ml-sw')), await text(page, '.ml-sw'));
   const allRows = Object.values(sheets.data).flatMap(sh => sh.tabs.flatMap(tb => tb.values));
   ok('…written as "Swami" in the sheet\'s Assigned to', allRows.some(r => r.includes(taken) || r.some(c => String(c).includes(taken))) && allRows.filter(r => r.some(c => String(c).includes(taken))).every(r => r.includes('Swami')));
   // Undo for the checks below: put the lead back.
   await page.locator('.ml-sw button', { hasText: 'My leads' }).click();
   await page.waitForTimeout(250);
   const mt = await tileText();
-  ok('My leads: the counts are of my 3 leads only — no unassigned among them', /^3 Assigned to me \(\d+ enquiries\)$/.test(mt[0]) && !mt.some(x => /Not assigned/.test(x)) && mt.length === 8, mt);
+  ok('My leads: the counts are of my 2 leads only — no unassigned among them', /^2 Assigned to me \(\d+ enquiries\)$/.test(mt[0]) && !mt.some(x => /Not assigned/.test(x)) && mt.length === 8, mt);
   await clickText(page, '.ml-prow', taken);
   await page.selectOption('.ml-person.open #mlwA', '');
   await clickText(page, '.ml-work .ml-btn', 'Save to the sheet');
@@ -698,8 +708,8 @@ try {
   await page.locator('.ml-sw button', { hasText: 'My leads' }).click();
   await page.waitForTimeout(250);
   names = await page.$$eval('.ml-person .ml-name', els => els.map(e => e.childNodes[0].textContent.trim()).sort());
-  ok('Agent (Swami): "Assigned to me" — Arjun and Parinita', JSON.stringify(names) === JSON.stringify(['Arjun', 'Parinita']), names);
-  ok('Each has Call and WhatsApp, the message naming the agent and the property', await page.$$eval('.ml-person .ml-qb.wa', els => els.every(a => /wa\.me\/91\d{10}\?text=Hi%20.*Swami.*3%20PIN%20Realty/.test(a.href))) && (await page.$$('.ml-person a[href^="tel:+91"]')).length === 2);
+  ok('Agent (Swami): "Assigned to me" — Parinita (Arjun’s newest enquiry is nobody’s)', JSON.stringify(names) === JSON.stringify(['Parinita']), names);
+  ok('Each has Call and WhatsApp, the message naming the agent and the property', await page.$$eval('.ml-person .ml-qb.wa', els => els.every(a => /wa\.me\/91\d{10}\?text=Hi%20.*Swami.*3%20PIN%20Realty/.test(a.href))) && (await page.$$('.ml-person a[href^="tel:+91"]')).length === 1);
   await clickText(page, '.ml-prow', 'Parinita');
   ok('The preset phrases are hidden until asked for', !(await page.isVisible('.ml-work .ml-qc')));
   await page.click('.ml-work .ml-qtoggle');

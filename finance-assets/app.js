@@ -580,7 +580,10 @@ const dedupe = list => { const seen = new Set(); return list.filter(it => !seen.
 // Zero feature loss is checked, not hoped for.
 {
   const listed = new Set(ITEMS.map(it => it.key));
-  const missing = Object.keys(EV).filter(k => !listed.has(k));
+  // Recorded from a screen of their own, never from the Record menu: an invoice is raised on the
+  // Invoices tab (views-invoices.js), which records it with this same event.
+  const ELSEWHERE = new Set(['raiseinv']);
+  const missing = Object.keys(EV).filter(k => !listed.has(k) && !ELSEWHERE.has(k));
   if (missing.length) console.error('Record: events with no button —', missing.join(', '));
 }
 

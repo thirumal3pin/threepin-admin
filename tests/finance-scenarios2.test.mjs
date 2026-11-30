@@ -468,7 +468,10 @@ section('E. Credit notes — partial, on a paid invoice, the s.34 window, and re
   // The s.34(2) window: with an April year and a 366-day date limit it cannot be crossed.
   check('The window on a FY 26-27 invoice is 30 Nov 2027', cn.s34Window === '2027-11-30', cn.s34Window);
   {
-    const past = validateEvent('creditnote', { date: '2027-12-01', inv: invA.id, why: 'late', amt: 100 });
+    // Past the window AND past the 366-day limit whatever day the suite runs (on 30 Nov 2026,
+    // 1 Dec 2027 is exactly 366 days ahead — inside the limit — and this check used to fail that day).
+    const beyond = new Date(Date.now() + 368 * 86400000).toISOString().slice(0, 10);
+    const past = validateEvent('creditnote', { date: beyond > '2027-12-01' ? beyond : '2027-12-01', inv: invA.id, why: 'late', amt: 100 });
     check('A credit note dated past the window is beyond the date limit — the branch is unreachable with default settings (documented limitation)', past.some(p => !p.warn && p.k === 'date'), JSON.stringify(past));
     const near31 = validateEvent('creditnote', { date: '2027-08-01', inv: invA.id, why: 'late', amt: 100 });
     check('…a date within the year only warns', near31.every(p => p.warn), JSON.stringify(near31));

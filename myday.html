@@ -98,6 +98,11 @@
   .item small.going { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .item small.going .tag { margin: 0; }
   .item small.next { color: var(--ink2); margin-top: 2px; }
+  /* Calls due, in priority groups: a quiet line above each group. */
+  .grp-h { display: flex; align-items: center; gap: 8px; padding: 9px 14px 5px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); border-top: 1px solid var(--border); background: var(--bg2, transparent); }
+  .grp-h:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
+  .grp-h span { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .grp-h + .item { border-top: 0; }
 </style>
 <link rel="stylesheet" href="shared-assets/theme.css">
 </head>

@@ -490,15 +490,38 @@ function render() {
   const B = [];   // [id, views that show it (besides 'all'), html]
   // A Meta ad lead's row opens the Meta Ads page (it lives in the ad sheet, not the CRM).
   const leadRow = (l, ic, icon, line, call) => `<div class="item"${l._ad ? ' data-ad="1"' : ` data-lead="${esc(l.id)}" data-lead-name="${esc(l.name || '')}"`}><div class="ic ${ic}"><i class="${l._ad ? 'fa-brands fa-meta' : icon}" aria-hidden="true"></i></div><a class="bd" href="${l._ad ? '/ads' : leadLink(l.id)}"><b>${esc(l.name || 'Lead')}</b><small>${line}</small></a>${call && l.phone ? `<a class="btn sm callbtn" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g, ''))}" aria-label="Call ${esc(l.name || 'the lead')}"><i class="fa-solid fa-phone" aria-hidden="true"></i> Call</a>` : ''}</div>`;
-  // Calls due (a chip narrows it to the overdue ones, or the ones later today).
-  const calls = view === 'overdue' ? follow.filter(l => l.followUpAt < now) : view === 'later' ? follow.filter(l => l.followUpAt >= now) : follow;
-  B.push(['s-follow', ['calls', 'overdue', 'later'], section(view === 'overdue' ? 'Overdue calls' : view === 'later' ? 'Calls later today' : 'Follow-up calls', calls.length,
-    !leadsLoaded ? loading() : calls.length ? calls.slice(0, 40).map(l => leadRow(l, l.followUpAt < now ? 'red' : '', 'fa-regular fa-bell', `${l.followUpAt < now ? '<span class="tag red">Overdue</span> ' : ''}${esc(when(l.followUpAt))}${l.followUpNote ? ' · ' + esc(l.followUpNote) : ''}`, true)).join('')
-      + (calls.length > 40 ? `<div class="empty"><a href="crm.html?nav=followups">All ${calls.length} in Follow-ups</a></div>` : '') : empty('fa-regular fa-face-smile', 'No calls due. Nice.'), { hot: overdue > 0, more: '<a class="more" href="crm.html?nav=followups">All follow-ups</a>' })]);
-  if (replies.length || view === 'replies') B.push(['s-replies', ['calls', 'replies'], section('Campaign replies', replies.length, replies.length ? replies.map(({ l, r, meta }) => {
-    const at = replyCallAt(r, now);
-    return leadRow(l, 'brand', 'fa-brands fa-whatsapp', `${esc(meta.label(r))}${r.text ? ' · “' + esc(String(r.text).slice(0, 90)) + '”' : ''} · ${at ? '<span class="tag wait">Call at ' + esc(callAtText(at, now)) + '</span>' : esc(ago(r.at))}</small><small class="next">Next: ${esc(meta.next)}`, true);
-  }).join('') : empty('fa-regular fa-circle-check', 'No campaign replies waiting.'), { hot: true })]);
+  // Calls due, in the order a broker works them (owner, 30 Nov 2026 — "follow-up calls priority: site
+  // visits planned > send more details > others who asked to get back or to contact > and others"):
+  //   1 a site visit is planned — confirm it (closest to money)
+  //   2 waiting on us for more details
+  //   3 asked us to call back / get in touch: campaign replies, "call me back" in the note, ad leads due
+  //   4 every other follow-up
+  // Late before on time inside each group, then by time. Campaign replies are rows of group 3, not a
+  // list of their own — one list, worked top to bottom. A chip narrows it (overdue, later, replies).
+  const CALLBACK = /\b(?:call\s*(?:me\s*)?back|get\s*back|call\s*me|callback|ring\s*back|contact\s*(?:me|him|her|them)|asked\s*(?:to|for\s*a)\s*call|wants?\s*a\s*call)\b/i;
+  const groupOf = l => {
+    if (l._ad) return 3;
+    const st = String(l.stageId || '').toLowerCase();
+    if (/visit_pending|site_visit|visit[\s_-]*plan/.test(st) || (l.siteVisitAt > now && l.siteVisitStatus !== 'cancelled' && l.siteVisitStatus !== 'done')) return 1;
+    if (/send_details|send[\s_-]*more|more[\s_-]*details/.test(st)) return 2;
+    if (l.followUpBy === 'campaign' || CALLBACK.test(String(l.followUpNote || '') + ' ' + String((l.lastNote || {}).text || '') + ' ' + (l.tt && typeof l.tt.latestAsk === 'string' ? l.tt.latestAsk : ''))) return 3;
+    return 4;
+  };
+  const GROUPS = { 1: 'Site visit planned — confirm it', 2: 'Send more details', 3: 'Asked us to call back', 4: 'Other follow-ups' };
+  const callItems = [
+    ...(view === 'replies' ? [] : (view === 'overdue' ? follow.filter(l => l.followUpAt < now) : view === 'later' ? follow.filter(l => l.followUpAt >= now) : follow)
+      .map(l => ({ l, g: groupOf(l), late: l.followUpAt < now, at: l.followUpAt })) ),
+    ...(view === 'overdue' || view === 'later' ? [] : replies.map(x => ({ ...x, reply: true, g: 3, late: false, at: replyCallAt(x.r, now) || x.r.at }))),
+  ].sort((a, b) => (a.g - b.g) || (b.late - a.late) || ((a.at || 0) - (b.at || 0)));
+  const calls = callItems;
+  const callRow = it => it.reply
+    ? (() => { const at = replyCallAt(it.r, now); return leadRow(it.l, 'brand', 'fa-brands fa-whatsapp', `<span class="tag brand">Campaign reply</span> ${esc(it.meta.label(it.r))}${it.r.text ? ' · “' + esc(String(it.r.text).slice(0, 90)) + '”' : ''} · ${at ? '<span class="tag wait">Call at ' + esc(callAtText(at, now)) + '</span>' : esc(ago(it.r.at))}</small><small class="next">Next: ${esc(it.meta.next)}`, true); })()
+    : leadRow(it.l, it.late ? 'red' : '', 'fa-regular fa-bell', `${it.late ? '<span class="tag red">Overdue</span> ' : ''}${esc(when(it.l.followUpAt))}${it.l.followUpNote ? ' · ' + esc(it.l.followUpNote) : ''}`, true);
+  const shownCalls = callItems.slice(0, 40);
+  const callsHtml = shownCalls.map((it, i) => (i === 0 || shownCalls[i - 1].g !== it.g ? `<div class="grp-h">${GROUPS[it.g]} <span>${callItems.filter(x => x.g === it.g).length}</span></div>` : '') + callRow(it)).join('');
+  B.push(['s-follow', ['calls', 'overdue', 'later', 'replies'], section(view === 'overdue' ? 'Overdue calls' : view === 'later' ? 'Calls later today' : view === 'replies' ? 'Campaign replies' : 'Calls due', calls.length,
+    !leadsLoaded ? loading() : calls.length ? callsHtml
+      + (calls.length > 40 ? `<div class="empty"><a href="crm.html?nav=followups">All ${calls.length} in Follow-ups</a></div>` : '') : empty('fa-regular fa-face-smile', view === 'replies' ? 'No campaign replies waiting.' : 'No calls due. Nice.'), { hot: overdue > 0 || replies.length > 0, more: '<a class="more" href="crm.html?nav=followups">All follow-ups</a>' })]);
   const nl = view === 'stale' ? newLeads.filter(l => (l.createdAt || 0) < now - DAY) : view === 'newtoday' ? newLeads.filter(l => (l.createdAt || 0) >= now - DAY) : newLeads;
   B.push(['s-newleads', ['new', 'stale', 'newtoday'], section(view === 'stale' ? 'Not contacted for over a day' : view === 'newtoday' ? 'New leads that came in today' : 'New leads to contact', nl.length,
     !leadsLoaded ? loading() : nl.length ? nl.slice(0, 40).map(l => leadRow(l, (l.createdAt || 0) < now - DAY ? 'red' : 'green', 'fa-solid fa-user-plus', `${(l.createdAt || 0) < now - DAY ? '<span class="tag red">Waiting ' + esc(short(l.createdAt)) + '</span> ' : 'Came in ' + esc(ago(l.createdAt)) + ' · '}${esc(l.propertyInterest || l.source || '')}`, true)).join('')

@@ -44,6 +44,14 @@ export const signInWithPopup = async () => {
 };
 export const signOut = async () => { A().user = null; A().signedOut = (A().signedOut || 0) + 1; fire(); };
 export const getFirestore = () => ({}), clearIndexedDbPersistence = async () => { A().cleared = true; };
+// Firestore, as the shared pages use it since 27 Nov (shared-assets/fs-metered.js re-exports it all): inert.
+const fsq = () => ({ type: 'query' }), snap = () => ({ docs: [], size: 0, empty: true, forEach() {}, exists: () => false, data: () => ({}) });
+export const initializeFirestore = () => ({}), persistentLocalCache = () => ({}), persistentMultipleTabManager = () => ({});
+export const collection = fsq, doc = fsq, query = fsq, where = fsq, orderBy = fsq, limit = fsq, documentId = () => '__name__', serverTimestamp = () => Date.now();
+export const onSnapshot = () => () => {}, getDocs = async () => snap(), getDoc = async () => snap(), getDocFromServer = async () => snap(), getDocsFromServer = async () => snap();
+export const setDoc = async () => {}, updateDoc = async () => {}, deleteDoc = async () => {}, addDoc = async () => ({ id: 'x' }), writeBatch = () => ({ set() {}, update() {}, delete() {}, commit: async () => {} }), runTransaction = async (d, f) => f({ get: async () => snap(), set() {}, update() {} });
+export const FieldPath = class { constructor(...p) { this.p = p; } }, documentIdPath = () => '__name__';
+export const disableNetwork = async () => {}, enableNetwork = async () => {}, increment = n => n, arrayUnion = (...a) => a, arrayRemove = (...a) => a, deleteField = () => null, Timestamp = { now: () => ({ toMillis: () => Date.now() }) };
 `;
 
 const browser = await chromium.launch();
@@ -51,13 +59,13 @@ async function open(viewport, auth, scheme = 'light') {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: scheme });
   await ctx.addInitScript(a => { window.__auth = a; try { localStorage.clear(); } catch (e) {} }, auth);
   const page = await ctx.newPage();
-  page.on('pageerror', e => { if (/Transition was skipped/.test(e.message)) return; console.log('  PAGEERROR ' + e.message); errors.push('pageerror: ' + e.message); });
+  page.on('pageerror', e => { if (/Transition was skipped|Transition was aborted/.test(e.message)) return; /* Chrome, when a page moves on mid-animation */ console.log('  PAGEERROR ' + e.message); errors.push('pageerror: ' + e.message); });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'www.gstatic.com' && /firebasejs/.test(url.pathname)) return route.fulfill({ contentType: 'text/javascript', body: FIREBASE_STUB });
     if (url.hostname !== 'app.local') return route.abort();
     // Opening a console is not this page's business: answer with a stub page.
-    if (/^\/(crm|dashboard|property)\.html$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<title>console</title>' });
+    if (/^\/(crm|dashboard|property|myday)\.html$/.test(url.pathname)) return route.fulfill({ contentType: 'text/html', body: '<title>console</title>' });
     const file = join(ROOT, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ contentType: TYPES[extname(file)] || 'application/octet-stream', body: readFileSync(file) });

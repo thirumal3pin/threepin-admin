@@ -125,7 +125,9 @@ const browser = await chromium.launch();
 
 async function open(path, viewport, stubs) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} });
+  // A known non-agent role from the start: the menu waits for one (it never shows an agent the full menu
+  // by mistake), and these stand-in pages never reach the server that would send it.
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__pinAccess = window.__pinAccess || { role: 'staff', email: 'test@threepin.in' }; window.PinAccess = window.PinAccess || { role: 'staff', email: 'test@threepin.in' }; });
   const page = await ctx.newPage();
   page.on('pageerror', e => { console.log('  PAGEERROR ' + e.message); errors.push('pageerror: ' + e.message); });
   page.on('console', m => {
@@ -153,6 +155,9 @@ async function open(path, viewport, stubs) {
   await page.goto('http://app.local' + path);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
   await page.waitForTimeout(500);
+  // access.js finds no signed-in user behind these stand-ins and says so (PinAccess null): give the
+  // page the office login it would have, and tell it, as access.js does.
+  await page.evaluate(() => { window.PinAccess = { role: 'staff', email: 'test@threepin.in' }; document.dispatchEvent(new Event('pin-access')); });
   return page;
 }
 
@@ -410,12 +415,17 @@ console.log('\nProperties — desktop');
   ok('A property page opens beside the rail too', propDp.shown && propDp.left >= 240, JSON.stringify(propDp));
   // A property's own agent, picked by a person; unassigned until then.
   await page.waitForTimeout(300);
-  const pa = await page.evaluate(() => [...document.querySelectorAll('#dpAgents select')].map(x => ({ v: x.value, n: x.options.length, d: x.disabled })));
-  ok('A property starts with no agent, and a secondary waits for one', pa.length === 2 && pa[0].v === '' && pa[0].n === 4 && pa[1].d, JSON.stringify(pa));
+  // (The co-agent picker appears once there is a primary agent; agents are saved by the server's
+  // "assign", which also moves the property's enquiries — no longer a direct write from the page.)
+  const pa = await page.evaluate(() => ({ sels: [...document.querySelectorAll('#dpAgents select')].map(x => ({ v: x.value, n: x.options.length })), add: !!document.querySelector('#dpAgents .dp-add') }));
+  ok('A property starts with no agent, and co-agents wait for one (no "+ Add co-agent" yet)', pa.sels.length === 1 && pa.sels[0].v === '' && pa.sels[0].n === 4 && !pa.add, JSON.stringify(pa));
+  const assignReq = page.waitForRequest(r => /\/api\/agent/.test(r.url()) && /"assign"/.test(r.postData() || ''), { timeout: 5000 }).catch(() => null);
   await page.selectOption('#dpAgents select >> nth=0', 'swami@threepin.in');
+  const ar = await assignReq;
+  const pw = ar ? JSON.parse(ar.postData()) : null;
   await page.waitForTimeout(200);
-  const pw = await page.evaluate(() => window.__propAgentWrites.slice(-1)[0]);
-  ok('Picking one saves only the agent fields', pw && pw.id === 'TNAG003' && pw.patch.assignedAgent === 'swami@threepin.in' && pw.patch.secondaryAgent === null, JSON.stringify(pw));
+  ok('Picking one saves the agents through the server: this property, Swami, no co-agents', pw && pw.propertyId === 'TNAG003' && pw.primary === 'swami@threepin.in' && Array.isArray(pw.coAgents) && !pw.coAgents.length, JSON.stringify(pw));
+  ok('…and then offers "+ Add co-agent"', await page.evaluate(() => !!document.querySelector('#dpAgents .dp-add')));
   await page.evaluate(() => closeDetail());
   await page.waitForTimeout(200);
   const pcards = await page.evaluate(() => [...document.querySelectorAll('.card .card-agent')].map(x => x.textContent.trim()));

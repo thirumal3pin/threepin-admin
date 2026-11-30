@@ -389,16 +389,17 @@ function renderPropAccess(p, isAdmin){
   const d = propAccess.id === p.id ? propAccess.data : null;
   if(!d) return '';
   const fmt = t => t ? new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-  const live = d.grants.filter(g => g.live);
-  const pend = d.requests.filter(r => r.status === 'pending');
-  if(!live.length && !pend.length && !d.log.length) return '';
+  // A partial answer (an older server, an error page) shows nothing rather than breaking the panel.
+  const live = (d.grants || []).filter(g => g.live);
+  const pend = (d.requests || []).filter(r => r.status === 'pending');
+  if(!live.length && !pend.length && !(d.log || []).length) return '';
   const grantRow = g => `<li><b>${escapeHtml(g.agentName || agentNameOf(g.agentEmail))}</b> — details ${g.expiresAt ? 'until ' + fmt(g.expiresAt) : 'with no time limit'}${g.contactLive ? `; owner’s number ${g.contactExpiresAt ? 'until ' + fmt(g.contactExpiresAt) : 'shared'}` : ''}
     <span class="dp-agent-by">approved by ${escapeHtml(g.grantedByName || agentNameOf(g.grantedBy))}</span>
     ${isAdmin ? `<button type="button" class="dp-mini" onclick="changePropGrant('grant-extend','${escapeHtml(g.id)}')">Extend</button>${g.contactLive ? `<button type="button" class="dp-mini" onclick="changePropGrant('hide-contact','${escapeHtml(g.id)}')">Hide number</button>` : ''}<button type="button" class="dp-mini danger" onclick="changePropGrant('revoke','${escapeHtml(g.id)}')">Take back</button>` : ''}</li>`;
   return `<details class="dp-access-d"${live.length || pend.length ? ' open' : ''}><summary>Who else has access${live.length ? ` · ${live.length}` : ''}${pend.length ? ` · ${pend.length} waiting` : ''}</summary>
     ${live.length ? `<ul class="dp-access-l">${live.map(grantRow).join('')}</ul>` : '<p class="dp-agent-by">Nobody outside its agents.</p>'}
     ${pend.length ? `<p class="dp-agent-l" style="margin-top:8px">Waiting for a decision</p><ul class="dp-access-l">${pend.map(r => `<li><b>${escapeHtml(r.requesterName)}</b> asked ${fmt(r.createdAt)}${r.reason ? ' — “' + escapeHtml(r.reason) + '”' : ''}${isAdmin ? ` <a class="dp-mini" href="myday.html?req=${encodeURIComponent(r.id)}">Decide</a>` : ''}</li>`).join('')}</ul>` : ''}
-    ${d.log.length ? `<p class="dp-agent-l" style="margin-top:8px">Agent history</p><ul class="dp-access-l">${d.log.slice(0, 8).map(x => `<li>${fmt(x.at)} — ${escapeHtml(agentHistoryLine(x))}${x.why ? ' <span class="dp-agent-by">(' + escapeHtml(x.why) + ')</span>' : ''}</li>`).join('')}</ul>` : ''}
+    ${(d.log || []).length ? `<p class="dp-agent-l" style="margin-top:8px">Agent history</p><ul class="dp-access-l">${d.log.slice(0, 8).map(x => `<li>${fmt(x.at)} — ${escapeHtml(agentHistoryLine(x))}${x.why ? ' <span class="dp-agent-by">(' + escapeHtml(x.why) + ')</span>' : ''}</li>`).join('')}</ul>` : ''}
   </details>`;
 }
 // "Swami made Rameez the primary agent and added Kavya as a co-agent" — not "Swami: Rameez".
