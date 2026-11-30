@@ -73,9 +73,12 @@ try {
     await page.waitForSelector('#s-follow .item', { timeout: 25000 });
     ok('My Day greets him', /Rameez/.test(await page.textContent('#hello')));
     ok('his follow-up due today is listed', /Arjun Mehta/.test(await page.textContent('#s-follow')));
-    await until(() => page.evaluate(() => /Ramesh Kumar/.test(document.querySelector('#s-new') && document.querySelector('#s-new').textContent)));
-    ok('the new enquiry on his property is listed', /Ramesh Kumar/.test(await page.textContent('#s-new')));
-    ok('nothing waits on him to approve', /Nothing waiting/.test(await page.textContent('#s-approve')));
+    // (Since 30 Nov 2026 an enquiry nobody has called yet is under "New leads to contact"; one already
+    // worked stays under "New enquiries on my properties". Never both.)
+    const newBox = () => page.evaluate(() => ['#s-newleads', '#s-new'].map(q => document.querySelector(q)).filter(Boolean).map(e => e.textContent).join(' '));
+    await until(async () => /Ramesh Kumar/.test(await newBox()));
+    ok('the new enquiry on his property is listed', /Ramesh Kumar/.test(await newBox()));
+    ok('nothing waits on him to approve (the Approvals count is 0)', (await page.$eval('#stats [data-view="approve"] b', b => b.textContent.trim())) === '0');
     const tabbar = await page.evaluate(() => [...document.querySelectorAll('#pinTabbar a')].map(a => a.textContent.trim()));
     ok('phone tab bar: My Day, Properties, Messages, Leads, More', tabbar.join('|') === 'My Day|Properties|Messages|Leads|More', tabbar.join('|'));
     const menu = await page.evaluate(() => [...document.querySelectorAll('.rail-nav [data-item], .rail-nav .rl-sec-h, .rail-nav button')].map(x => x.textContent.trim()).join(' | '));

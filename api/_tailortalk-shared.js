@@ -675,6 +675,8 @@ export function planUpdate({ envelope, lead, state, leadId, tenantId, stages, en
       if (!hold[f]) {
         if (!sameText(next, lead[f])) {
           leadWrite[f] = next;
+          // When it changed (matching reads the newest of a field, a note and the AI's read).
+          leadWrite.fieldAt = { ...(lead.fieldAt || {}), ...(leadWrite.fieldAt || {}), [f]: Date.now() };
           hist('tailortalk', `${LABEL[f]} changed from <b>${escapeHtml(lead[f] || '—')}</b> to <b>${escapeHtml(next)}</b> (TailorTalk)`);
         }
       } else {

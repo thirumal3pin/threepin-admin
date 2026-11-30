@@ -1994,6 +1994,32 @@ body.dp-resizing{cursor:col-resize;user-select:none;}
 .td-span:last-child{border-right:0;}
 .td-span:hover{background:var(--bg2);color:var(--ink);}
 .td-span.on{background:var(--brand-soft);color:var(--brand-ink);font-weight:600;}
+/* My Tasks' row 1 (30 Nov 2026): the same count tiles as My Day — tap one to see only its list.
+   Phones: three a row, every count seen without scrolling. */
+.td-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:0 0 10px;}
+.td-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;min-height:44px;padding:11px 12px;text-align:left;font:inherit;
+  color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:12px;cursor:pointer;text-decoration:none;}
+.td-tile b{font-size:24px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;}
+.td-tile-l{font-size:13.5px;font-weight:600;line-height:1.25;}
+.td-tile small{font-size:12px;color:var(--ink3);line-height:1.3;}
+.td-tile.hot b{color:light-dark(#B42318,#FF9C9C);}
+.td-tile.warn b{color:var(--brand-ink);}
+.td-tile[aria-pressed="true"]{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:var(--brand-soft);}
+.td-tile.day{background:var(--brand-soft);border-color:var(--brand-line,var(--border));}
+.td-tile.day .td-tile-l,.td-tile.day b{color:var(--brand-ink);}
+.td-tile:focus-visible,.td-clear:focus-visible,.td-span:focus-visible{outline:2px solid var(--brand);outline-offset:2px;}
+@media (hover:hover){.td-tile:hover{border-color:var(--ink3);}.td-tile[aria-pressed="true"]:hover{border-color:var(--brand);}}
+.td-row2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 22px;}
+.td-row2 .td-spans{margin-top:0;}
+.td-clear{border:1px dashed var(--brand-line,var(--border));background:transparent;color:var(--brand-ink);font:inherit;font-size:12.5px;font-weight:600;border-radius:999px;padding:7px 14px;min-height:34px;cursor:pointer;}
+@media (pointer:coarse){.td-span,.td-clear{min-height:44px;}}
+@media (max-width:600px){
+  .td-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
+  .td-tile{padding:9px 10px;}
+  .td-tile b{font-size:21px;}
+  .td-tile-l{font-size:12.5px;}
+  .td-tile small{font-size:11.5px;}
+}
 
 .td-sec{margin-bottom:28px;}
 .td-sec-h{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700;

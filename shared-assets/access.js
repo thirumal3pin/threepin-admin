@@ -109,8 +109,13 @@ async function startInbox(a) {
     const quiet = () => {};
     const req = fs.collection(db, 'accessRequests');
     // Anyone can be asked (staff who are a property's primary agent too).
+    // My Day's badge = its Approvals tile: requests waiting on me, and (admins) properties agents sent.
+    let nReq = 0, nSubs = 0;
+    const setMyDay = () => badge('myday', nReq + nSubs);
     fs.onSnapshot(fs.query(req, fs.where('tenantId', '==', T), fs.where('approvers', 'array-contains', me), fs.where('status', '==', 'pending')),
-      s => badge('myday', s.docs.filter(d => d.data().requesterEmail !== me).length), quiet);
+      s => { nReq = s.docs.filter(d => d.data().requesterEmail !== me).length; setMyDay(); }, quiet);
+    if (a.role === 'admin') fs.onSnapshot(fs.query(fs.collection(db, 'propertySubmissions'), fs.where('tenantId', '==', T), fs.where('status', '==', 'pending')),
+      s => { nSubs = s.size; setMyDay(); }, quiet);
     let known = null;
     fs.onSnapshot(fs.query(req, fs.where('tenantId', '==', T), fs.where('requesterEmail', '==', me)), s => {
       const now = new Map(s.docs.map(d => [d.id, d.data()]));

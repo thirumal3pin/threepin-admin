@@ -69,9 +69,6 @@ function insertValue(p){
 
 // ═══════ INIT ═══════
 function init(){
-  setupStatusFilters();
-  setupTypeFilters();
-  setupSoldOutFilter();
   setupSearch();
   rebuildSearchIndex();
   applyFilters();
@@ -79,9 +76,15 @@ function init(){
 }
 
 function updateStats(){
-  document.getElementById('cR').textContent = properties.filter(isReady).length;
-  document.getElementById('cU').textContent = properties.filter(p => p.status === 'Under Construction').length;
-  document.getElementById('cT').textContent = properties.length;
+  // Counted with the category rules (shared-assets/property-category.js), over what is available —
+  // so "Ready" here is the same number as the "Ready to move" chip under it. Total is everything.
+  const C = window.PinCategory;
+  const live = C ? properties.map(p => C.classify(p)).filter(c => c.status !== 'sold' && c.status !== 'rented') : null;
+  // (Ready and Upcoming left the header on 30 Nov 2026 — the chips under the categories say them.)
+  const set = (id, n) => { const el = document.getElementById(id); if(el) el.textContent = n; };
+  set('cR', live ? live.filter(c => c.readiness === 'ready').length : properties.filter(isReady).length);
+  set('cU', live ? live.filter(c => c.readiness === 'upcoming').length : properties.filter(p => p.status === 'Under Construction').length);
+  set('cT', properties.length);
 }
 
 // ═══════ FILTERS / SORT / SEARCH ═══════
@@ -111,6 +114,57 @@ function toggleSoldOutFilter(btn){
   btn.classList.toggle('at', hideSoldOut);
   btn.textContent = hideSoldOut ? '✓ Only Active' : '👁️ Hide Sold Out';
   applyFilters();
+}
+// ═══════ CATEGORIES (owner, 30 Nov 2026) ═══════
+// Row 1: All available · Residential buy · Residential rent · Commercial buy · Commercial rent.
+// Row 2: inside the one picked — the types, Ready / Under construction, New / Resale, On hold, Sold /
+// rented (never in the counts above), Needs details (what the rules could not place). One tap filters;
+// tapping the one that is on, or "Show everything", goes back. Rules: shared-assets/property-category.js.
+let catSel = { cat: 'all', chip: 'all' };
+function renderCatRows(pool){
+  const host = document.getElementById('catRows');
+  if(!host || !window.PinCategory) return;
+  const C = PinCategory, k = C.counts(pool, catSel.cat);
+  const tile = (key, n, label, sub) => `<button type="button" class="cat-tile${n ? '' : ' zero'}" data-cat="${key}" aria-pressed="${catSel.cat === key}"><b>${n}</b><span class="cat-l">${label}</span>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</button>`;
+  const topTypes = key => (k.typesOf[key] || []).slice().sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => t.replace('Independent house', 'House').replace('Plot / land', 'Plot').replace('Commercial building', 'Building').replace('Shop / space', 'Shop').replace('Land with building', 'Land + building') + ' ' + n).join(' · ');
+  const tiles = tile('all', k.byCat.all, 'All available', k.sold ? `${k.sold} sold / rented not counted` : '')
+    + C.CATS.map(c => tile(c.key, k.byCat[c.key], c.label, topTypes(c.key))).join('');
+  const chip = (key, label, n) => `<button type="button" class="cat-chip${key === 'needs' ? ' warn' : ''}" data-chip="${key}" aria-pressed="${catSel.chip === key}">${escapeHtml(label)} <span>${n}</span></button>`;
+  const ch = k.chips;
+  const shows = ([key, , n]) => n > 0 || catSel.chip === key;
+  // What kind (the types, adding up to the tile — "Type not set" is the clean-up list), then a divider,
+  // then where it stands. Closed is "Sold" for a buy category, "Rented" for a rent one.
+  const deal = catSel.cat === 'all' ? null : catSel.cat.split('-')[1];
+  const kinds = [['all', catSel.cat === 'all' ? 'All' : 'All ' + (C.CATS.find(c => c.key === catSel.cat) || {}).label, ch.all]]
+    .concat(C.TYPES.map(t => ['type:' + t, t, ch['type:' + t]]).filter(shows))
+    .concat([['needs', 'Type not set', ch.needs]].filter(shows));
+  const states = [['ready', 'Ready to move', ch.ready], ['upcoming', 'Under construction', ch.upcoming], ['new', 'New', ch.new], ['resale', 'Resale', ch.resale], ['hold', 'On hold', ch.hold],
+    ['sold', deal === 'buy' ? 'Sold' : deal === 'rent' ? 'Rented' : 'Sold / rented', ch.sold]].filter(shows);
+  const on = catSel.cat !== 'all' || catSel.chip !== 'all';
+  // The reset comes FIRST, so a phone (one line, scrolled sideways) always shows it.
+  host.innerHTML = `<div class="cat-tiles" role="group" aria-label="Categories">${tiles}</div>`
+    + `<div class="cat-chips" role="group" aria-label="Narrow it down">${on ? '<button type="button" class="cat-chip clear"><span aria-hidden="true">✕</span> Show everything</button>' : ''}`
+    + kinds.map(([key, l, n]) => chip(key, l, n)).join('') + (states.length ? '<span class="cat-div" aria-hidden="true"></span>' : '')
+    + states.map(([key, l, n]) => chip(key, l, n)).join('') + '</div>';
+  // The chip that is on, scrolled into view (a phone's row scrolls sideways).
+  const onChip = host.querySelector('.cat-chip[aria-pressed="true"]:not([data-chip="all"])');
+  if(onChip && onChip.scrollIntoView) onChip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // The seller-board suggestions and the old type filter read these two; keep them in step.
+  currentStatus = catSel.chip === 'ready' ? 'ready' : 'all';
+  const OLD_TYPE = { 'type:Apartment': 'Apartments', 'type:Villa': 'Villa', 'type:Independent house': 'House', 'type:Plot / land': 'Plots' };
+  currentType = OLD_TYPE[catSel.chip] || 'all';
+  if(!host.dataset.wired){
+    host.dataset.wired = '1';
+    host.addEventListener('click', e => {
+      const b = e.target.closest('button'); if(!b) return;
+      if(b.classList.contains('clear')) catSel = { cat: 'all', chip: 'all' };
+      else if(b.dataset.cat) catSel = { cat: catSel.cat === b.dataset.cat && b.dataset.cat !== 'all' ? 'all' : b.dataset.cat, chip: 'all' };
+      else if(b.dataset.chip) catSel = { ...catSel, chip: catSel.chip === b.dataset.chip ? 'all' : b.dataset.chip };
+      const focusKey = b.classList.contains('clear') ? null : (b.dataset.cat ? '[data-cat="' + b.dataset.cat + '"]' : '[data-chip="' + CSS.escape(b.dataset.chip) + '"]');
+      applyFilters();
+      if(focusKey){ const n = host.querySelector(focusKey); if(n) n.focus({ preventScroll: true }); }
+    });
+  }
 }
 function setStatus(s,btn){currentStatus=s;document.querySelectorAll('#statusFilters .fbtn').forEach(b=>b.classList.remove('at'));btn.classList.add('at');applyFilters();}
 function setType(t,btn){currentType=t;document.querySelectorAll('#typeFilters .fbtn').forEach(b=>b.classList.remove('at'));btn.classList.add('at');applyFilters();}
@@ -427,19 +481,18 @@ function setPropertyAgent(which, value){
 }
 
 function applyFilters(){
-  const norm = {'Apartment':'Apartments','Apartments':'Apartments','Plot':'Plots','Plots':'Plots','Villa':'Villa','Residential':'Residential','Townhouse':'Townhouse','Independent House':'House'};
   // The quick bar at the top of the page still filters first — it is faster
   // to read than any panel and people use it constantly.
-  let base = properties.filter(p => {
-    if(currentStatus==='ready' && !isReady(p)) return false;
-    if(currentStatus==='upcoming' && p.status!=='Under Construction') return false;
-    if(currentType!=='all' && (norm[p.type]||p.type)!==currentType) return false;
+  // What else narrows the page (favourites, an agent's Mine / Shared / All, the agent filter) — the
+  // category counts are counted over exactly this, so a number always matches what a tap shows.
+  const pool = properties.filter(p => {
     if(showFavOnly && !favorites.includes(p.id)) return false;
-    if(hideSoldOut && p.soldOut) return false;
     if(window.PinAgent){ const f = agentQuerying() ? 'all' : currentAgentAccess(); if(f !== 'all' && agentAccessOf(p) !== f) return false; }
     else if(!agentFilterPasses(p)) return false;
     return true;
   });
+  renderCatRows(pool);
+  let base = window.PinCategory ? pool.filter(p => PinCategory.passes(PinCategory.classify(p), catSel)) : pool;
 
   const text = (currentSearch || '').trim();
   const advanced = window.PinAdvanced ? PinAdvanced.query() : null;
@@ -2290,7 +2343,6 @@ async function recordChanges(property, kind, diffs, extra, mustSave){
 }
 
 function refreshAfterDataChange(){
-  setupTypeFilters();
   rebuildSearchIndex();
   updateStats();
   renderAgentFilter();

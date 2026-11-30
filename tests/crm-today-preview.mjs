@@ -8,6 +8,11 @@
 //
 // The three things this screen has to answer before somebody picks up their
 // keys: which property, who is going, and is it actually settled.
+//
+// Since 30 Nov 2026 the screen is MY TASKS — the team's work for you (owner: "a clear distinction
+// between My Day and My Tasks"). Site visits, calls and campaign replies moved to My Day; their rows
+// (who is going, whether they said yes, phone-only visits) are checked in tests/myday-rows-preview.mjs.
+// This test now checks they are NOT here, and everything that stays.
 
 import { chromium } from 'playwright';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -67,9 +72,9 @@ window.crmFirebase = {
   saveAutomationSettings: async () => {}, saveView: async () => {}, deleteView: async () => {},
   getInventory: async () => (${JSON.stringify(INV)})
 };
-// Your open times kept in Firestore: Vignesh's visit was opened on another device five hours ago.
+// Your open times kept in Firestore: the voice-over card was opened on another device five hours ago.
 window.crmTodayOpens = {
-  load: async () => ({ ${JSON.stringify('visit:L2:' + atHour(17))}: [${NOW - 5 * 3600000}] }),
+  load: async () => ({ 'vo:l1': [${NOW - 5 * 3600000}] }),
   save: async (m) => { window.__savedOpens = m; }
 };
 window.crmAuth = { login: async () => {}, logout: async () => {}, getIdToken: async () => 'x', getTenantId: () => '${T}' };
@@ -100,10 +105,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   console.log(viewport.width === 390 ? 'On a phone' : 'On a laptop');
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
-  // On this device, Arun's visit was last opened two days ago.
+  // On this device, the Monday pipeline review was last opened two days ago.
   await page.addInitScript(([k, t]) => {
     try { localStorage.setItem('pinTodayOpens:thirumal@threepin.in', JSON.stringify({ [k]: [t] })); } catch (e) { /* no storage */ }
-  }, ['visit:L4:' + atHour(10), NOW - 2 * 86400000 - 3600000]);
+  }, ['meeting:m1', NOW - 2 * 86400000 - 3600000]);
   page.on('pageerror', e => errors.push(`${viewport.width}px pageerror: ${e.message}`));
   page.on('console', m => {
     if (m.type() !== 'error') return;
@@ -182,29 +187,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     };
   });
 
-  // Which property. "TNAG0002" does not tell you which of today's two to leave for first.
-  ok('a visit names the property, not only its code',
-    /2BHK Apartment for Sale in T\. Nagar/.test(day.radhi), day.radhi.slice(0, 90));
-  ok('...keeping the code, which is what an agent quotes', /TNAG0002/.test(day.radhi));
-  ok('...for every visit that has one', day.titles.length >= 3, String(day.titles.length));
+  // Site visits are clients' work: on My Day, never also here.
+  ok('My Tasks lists no site visits (they are on My Day)', !day.radhi && !day.vignesh && !day.kirthika && !day.arun && day.unassigned === 0, JSON.stringify([day.radhi, day.arun].map(x => x.slice(0, 60))));
+  const head = await page.evaluate(() => ({ title: (document.querySelector('#todayView .td-title') || {}).textContent || '',
+    tiles: [...document.querySelectorAll('#todayView .td-tile')].map(t => t.textContent.replace(/\s+/g, ' ').trim()),
+    toDay: (document.querySelector('#todayView a.td-tile.day') || {}).getAttribute ? document.querySelector('#todayView a.td-tile.day').getAttribute('href') : '' }));
+  ok('the page is called My Tasks', head.title === 'My Tasks', head.title);
+  ok('...with count tiles: Late, Tasks, Meetings, Asked of me', ['Late', 'Tasks', 'Meetings', 'Asked of me'].every(w => head.tiles.some(t => new RegExp('^\\d+' + w).test(t))), JSON.stringify(head.tiles));
+  ok('...and a tile that goes to My Day for the clients\' work', head.toDay === 'myday.html', head.toDay);
+  const tapped = await page.evaluate(async () => {
+    [...document.querySelectorAll('#todayView .td-tile')].find(t => /Meetings/.test(t.textContent)).click();
+    await new Promise(r => setTimeout(r, 60));
+    const secs = [...document.querySelectorAll('#todayView .td-sec-t')].map(x => x.textContent);
+    const pressed = (document.querySelector('#todayView .td-tile[aria-pressed="true"]') || {}).textContent || '';
+    const clear = !!document.querySelector('#todayView .td-clear');
+    [...document.querySelectorAll('#todayView .td-tile')].find(t => /Meetings/.test(t.textContent)).click();
+    await new Promise(r => setTimeout(r, 60));
+    return { secs, pressed, clear, after: [...document.querySelectorAll('#todayView .td-sec-t')].length };
+  });
+  ok('tapping Meetings shows only the meetings', JSON.stringify(tapped.secs) === '["Meetings"]' && /Meetings/.test(tapped.pressed) && tapped.clear, JSON.stringify(tapped));
+  ok('...and tapping it again shows everything', tapped.after >= 3, JSON.stringify(tapped));
 
-  // Who is going.
-  ok('it says who is going', /Swami/.test(day.radhi), day.radhi.slice(0, 120));
-  ok('...and two agents both show', /Pradeep/.test(day.vignesh) && /Rajesh/.test(day.vignesh), day.vignesh.slice(0, 140));
-
-  // And whether it is actually settled.
-  ok('an accepted visit reads as accepted', day.agents.some(a => /^accepted:Swami.*accepted/.test(a)), JSON.stringify(day.agents));
-  ok('...one nobody has answered reads as not accepted yet',
-    day.agents.some(a => /^needsAction:Pradeep/.test(a)), JSON.stringify(day.agents));
-  ok('...and a refusal reads as one', day.agents.some(a => /^declined:Rajesh/.test(a)), JSON.stringify(day.agents));
-  // The one to sort out before the morning goes.
-  ok('a visit with nobody on it says so', day.unassigned === 1 && /nobody assigned yet/.test(day.kirthika), day.kirthika.slice(0, 90));
-
-  // A phone job is not a journey, and the day should not send somebody driving.
-  ok('a phone-only visit is not called a site visit', /Coordinate by phone/.test(day.arun), day.arun.slice(0, 90));
-
-  ok('the property name sits in the line, not over it',
-    day.sizes.title !== null && day.sizes.title <= day.sizes.what, JSON.stringify(day.sizes));
   // ── WHICH OF THESE ARE MINE ──
   // The day is everybody's work. The rows that are yours have to be findable
   // without reading every line.
@@ -231,26 +234,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       sectionCount: document.querySelectorAll('.td-sec-mine').length > 0
     };
   });
-  ok('a visit you are on is marked as yours', mine.radhi.marked, mine.radhi.text.slice(0, 100));
-  // A mark, not a label: it has to sit in the SAME place on every row, or
-  // finding your own work means reading every line rather than scanning one
-  // column. The x position of the mark is the thing being asserted.
-  ok('...with a person icon, not a worded tag', mine.icons >= 1 && !/You have not answered/.test(mine.radhi.text),
-    mine.radhi.text.slice(0, 110));
-  ok('...in the same place on every row that has one', mine.sameColumn, JSON.stringify(mine.marks));
+  ok('marks sit in the same place on every row that has one', mine.sameColumn, JSON.stringify(mine.marks));
   ok('...and a count beside the section heading', mine.sectionCount, JSON.stringify(mine.sections));
-  // The mark carries the words in its title; the row still spells it out in
-  // the agent chips, so nothing is known only by hovering.
-  ok('...and the row still says it in words as well',
-    /not accepted yet/i.test(mine.radhi.text), mine.radhi.text.slice(0, 140));
-  ok('a visit you are NOT on is left unmarked', !mine.vignesh);
   ok('a meeting waiting on your answer is marked too', mine.meeting.marked, mine.meeting.text.slice(0, 100));
   // Every meeting on this screen is already yours — it came out of your own
   // calendar — so a mark on all of them marks nothing. Only the ones still
   // waiting on an answer carry it.
   ok('...and one you have already accepted is not', !mine.meetingDone);
+  // Four meetings, three still waiting on an answer (one today, two invitations for later days).
   ok('...so the section counts what is waiting, not what exists',
-    mine.sections.includes('1'), JSON.stringify(mine.sections));
+    mine.sections.includes('3'), JSON.stringify(mine.sections));
 
   // Expanded, a meeting has to carry what the person who called it wrote down.
   const opened = await page.evaluate(async () => {
@@ -312,7 +305,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   ok('...saying where you stand on it', /you are coming/i.test(mtg.row), mtg.row.slice(0, 120));
   ok('...and who else is on it', /Swami/.test(mtg.row), mtg.row.slice(0, 140));
   ok('...counted in the summary line', /meeting/i.test(mtg.summary), mtg.summary);
-  ok('a site visit is not listed twice', mtg.visitOnce === 1, String(mtg.visitOnce));
+  ok('a site visit is not listed here at all, not even from its calendar copy (My Day has it)', mtg.visitOnce === 0, String(mtg.visitOnce));
 
   // ── THE BELL, GROUPED ──
   const bell = await page.evaluate(async () => {
@@ -352,7 +345,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     out.otherSub = document.querySelector('#todayView .td-sub').textContent;
     return out;
   });
-  ok('Voice-overs to make: a section in Daily task', vo.sec);
+  ok('Voice-overs to make: a section in My Tasks', vo.sec);
   ok('...only what the editor asked for: the Reel (YouTube made; not asked, sold and unshot left out), who asked and the note', vo.rows.length === 1 && /Voice-over — Reel/.test(vo.rows[0]) && /3BHK T Nagar/.test(vo.rows[0]) && /asked by Rajesh/.test(vo.rows[0]) && /30 sec/.test(vo.rows[0]), JSON.stringify(vo.rows));
   ok('...marked yours when you make the voice-overs, and counted in your day', vo.mine === 1 && /1 voice-over to make/.test(vo.sub), JSON.stringify(vo));
   ok('...it opens the card on Shoot & Media', vo.href === 'propertytrack.html?listing=l1', vo.href);
@@ -361,35 +354,36 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   // ── WHEN YOU LAST OPENED IT ──
   // The same late call sits here day after day; the row has to say whether you already looked.
   const seen = await page.evaluate(async () => {
+    window.applyTrackTaskConfig({ voiceBy: 'Thirumal', voiceByEmail: 'thirumal@threepin.in' });
     window.renderTodayView();
-    const rowOf = name => [...document.querySelectorAll('#todayView details.td-row')].find(r => r.querySelector('.td-who') && r.querySelector('.td-who').textContent.includes(name));
-    const chip = name => { const r = rowOf(name); const c = r && r.querySelector('summary .td-seen'); return c ? c.textContent.trim() : ''; };
-    const out = { arun: chip('Arun S'), vignesh: chip('Vignesh R'), kirthikaBefore: chip('Kirthika P') };
-    const k = rowOf('Kirthika P');
+    const rowOf = t => [...document.querySelectorAll('#todayView details.td-row')].find(r => r.querySelector('summary') && r.querySelector('summary').textContent.includes(t));
+    const chip = t => { const r = rowOf(t); const c = r && r.querySelector('summary .td-seen'); return c ? c.textContent.trim() : ''; };
+    const out = { meeting: chip('Monday pipeline'), vo: chip('Voice-over') };
+    const k = rowOf('Monday pipeline');
+    const before = (JSON.parse(localStorage.getItem('pinTodayOpens:thirumal@threepin.in') || '{}')['meeting:m1'] || []).length;
     k.querySelector('summary').click();                       // open: counted
     await new Promise(r => setTimeout(r, 50));
     k.querySelector('summary').click();                       // shut
     k.querySelector('summary').click();                       // open again in the same sitting: not counted again
     await new Promise(r => setTimeout(r, 50));
     const store = JSON.parse(localStorage.getItem('pinTodayOpens:thirumal@threepin.in') || '{}');
-    out.kirthikaCount = (store[k.dataset.openKey] || []).length;
-    out.meetingLogged = Object.keys(store).some(x => x.indexOf('meeting:') === 0);
+    out.added = (store['meeting:m1'] || []).length - before;
+    out.needsLogged = Object.keys(store).some(x => x === 'meeting:m3');
     window.renderTodayView();
-    const k2 = rowOf('Kirthika P');
-    out.kirthikaAfter = chip('Kirthika P');
-    out.kirthikaTitle = (k2.querySelector('summary .td-seen') || {}).title || '';
+    const k2 = rowOf('Monday pipeline');
+    out.after = chip('Monday pipeline');
     out.field = [...k2.querySelectorAll('.td-f')].map(f => f.textContent.replace(/\s+/g, ' ')).find(t => /You opened it/i.test(t)) || '';
     await new Promise(r => setTimeout(r, 2300));
-    out.saved = !!(window.__savedOpens && window.__savedOpens[k.dataset.openKey] && Object.keys(window.__savedOpens).some(x => x.indexOf('visit:L2:') === 0));
+    out.saved = !!(window.__savedOpens && window.__savedOpens['meeting:m1'] && window.__savedOpens['vo:l1']);
     return out;
   });
-  ok('a row you opened two days ago says so before you open it', /2d ago/.test(seen.arun), seen.arun);
-  ok('...and one opened on another device counts too', /5h ago/.test(seen.vignesh), seen.vignesh);
-  ok('...a row you have never opened says nothing', seen.kirthikaBefore === '', seen.kirthikaBefore);
-  ok('opening a row records it', /just now/.test(seen.kirthikaAfter) && /once/.test(seen.kirthikaTitle), JSON.stringify(seen));
-  ok('...opening it again in the same sitting counts once', seen.kirthikaCount === 1, seen.kirthikaCount);
+  ok('a row you opened two days ago says so before you open it', /2d ago/.test(seen.meeting), seen.meeting);
+  ok('...and one opened on another device counts too', /5h ago/.test(seen.vo), seen.vo);
+  // While you are still in the same sitting, the chip keeps saying when you looked BEFORE this.
+  ok('opening a row records it (the chip still shows the look before this one)', /2d ago/.test(seen.after) && seen.added === 1, JSON.stringify(seen));
+  ok('...opening it again in the same sitting counts once', seen.added === 1, seen.added);
   ok('...the open row lists when you looked', /You opened it/i.test(seen.field) && /today/.test(seen.field), seen.field);
-  ok('...a meeting drawn already open is not counted as opened', !seen.meetingLogged);
+  ok('...a meeting drawn already open is not counted as opened', !seen.needsLogged);
   ok('...and the record is kept for your other devices', seen.saved, JSON.stringify(seen));
 
   await page.screenshot({ path: join(ROOT, 'tests/out/today-' + viewport.width + '.png') });

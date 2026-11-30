@@ -122,7 +122,7 @@ console.log('\nThirumal (manager) — desktop');
 {
   const page = await open('thirumal@threepin.in', DESK);
   ok('The Tasks page opens from ?nav=tasks', await page.evaluate(() => document.getElementById('tasksView').style.display !== 'none'));
-  ok('Tasks is in the menu', await page.evaluate(() => [...document.querySelectorAll('#appRail .rl-nm')].some(n => n.textContent === 'Tasks')));
+  ok('Team tasks is in the menu (beside My Tasks)', await page.evaluate(() => [...document.querySelectorAll('#appRail .rl-nm')].some(n => n.textContent === 'Team tasks')));
   const r = await rows(page);
   ok('A manager sees every open task (4), the completed one hidden by "Open"', r.length === 4, JSON.stringify(r.map(x => x.title.slice(0, 20))));
   ok('Late first, then due today, then tomorrow, then undated', /EC for ANR003/.test(r[0].title) && /Adyar villa/.test(r[1].title) && /Nungambakkam/.test(r[2].title) && /very long/.test(r[3].title));
@@ -199,7 +199,7 @@ console.log('\nRajesh (assignee) — desktop');
   ok('He sees his own open tasks only', r.length === 3 && r.every(x => !/very long/.test(x.title)), JSON.stringify(r.map(x => x.title.slice(0, 20))));
   ok('No Assign task for him', await page.evaluate(() => !document.querySelector('.tsk-btn.primary')));
   ok('The menu badge counts his late and due-today tasks (2)', await page.evaluate(() => {
-    const it = [...document.querySelectorAll('#appRail .rl-h, #appRail .rl-item')].find(x => /Tasks/.test(x.textContent));
+    const it = [...document.querySelectorAll('#appRail .rl-h, #appRail .rl-item')].find(x => /Team tasks/.test(x.textContent));
     return it && /2/.test((it.querySelector('.rl-badge') || {}).textContent || '');
   }));
   // Status straight from the row

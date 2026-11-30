@@ -109,7 +109,7 @@ for (const [label, vp] of [['desktop', DESK], ['phone', PHONE]]) {
     await ctx.close();
   }
 
-  // Email sign-in → Daily task
+  // Email sign-in → My Day (everyone's home since 30 Nov 2026)
   {
     const { page, ctx } = await open(vp, { claim: true });
     await settle(page, 'signin');
@@ -117,17 +117,17 @@ for (const [label, vp] of [['desktop', DESK], ['phone', PHONE]]) {
     await page.fill('#signin-pass', 'secret');
     await page.click('#signin-submit');
     await page.waitForURL(/crm\.html\?nav=today/, { timeout: 4000 }).catch(() => {});
-    ok('email sign-in opens the Daily task', /crm\.html\?nav=today/.test(page.url()), page.url());
+    ok('email sign-in opens My Day', /myday\.html/.test(page.url()), page.url());
     await ctx.close();
   }
 
-  // Google sign-in → Daily task
+  // Google sign-in → My Day
   {
     const { page, ctx } = await open(vp, { claim: true });
     await settle(page, 'signin');
     await page.click('#google-btn');
     await page.waitForURL(/crm\.html\?nav=today/, { timeout: 4000 }).catch(() => {});
-    ok('Google sign-in opens the Daily task', /crm\.html\?nav=today/.test(page.url()), page.url());
+    ok('Google sign-in opens My Day', /myday\.html/.test(page.url()), page.url());
     await ctx.close();
   }
 
@@ -169,9 +169,11 @@ for (const [label, vp] of [['desktop', DESK], ['phone', PHONE]]) {
   {
     const { page, ctx } = await open(vp, { user: { email: 'pradeep.kumar@threepin.in' }, claim: true });
     await settle(page, 'signedin');
-    ok('signed in shows the consoles', await page.locator('.tile').count() === 5);
+    const nTiles = await page.locator('.tile').count();
+    ok('signed in shows the consoles (My Day and Messages first, then the console tiles)', nTiles === 7, nTiles);
     ok('greets by name', /Welcome back, Pradeep/.test(await page.locator('#who-hi').innerText()));
-    ok('Daily task is the first tile', /Daily task/.test(await page.locator('.tile').first().innerText()));
+    ok('My Day is the first tile, and the one in orange', /My Day/.test(await page.locator('.tile').first().innerText()) && await page.locator('.tile.primary').count() === 1 && /My Day/.test(await page.locator('.tile.primary').innerText()));
+    ok('My Tasks is a tile too', await page.locator('.tile', { hasText: 'My Tasks' }).count() === 1);
     ok('and stays on the page', !/crm\.html/.test(page.url()));
     ok('no sideways scroll', !(await overflowX(page)));
     await page.screenshot({ path: join(OUT, `${label}-5-signedin.png`) });

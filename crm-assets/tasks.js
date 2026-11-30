@@ -198,7 +198,7 @@
       : tasks.length ? 'No task matches these filters.' : (mgr ? 'No tasks yet. Assign the first one.' : 'Nothing assigned to you yet.');
     host.innerHTML = '<div class="tsk-wrap">'
       + '<header class="tsk-head"><div class="tsk-hl">'
-      + '<h1 class="tsk-title">Tasks</h1><p class="tsk-sub">' + esc(sub) + '</p></div>'
+      + '<h1 class="tsk-title">Team tasks</h1><p class="tsk-sub">' + esc(sub) + '</p></div>'
       + '<div class="tsk-hacts">'
       + (mgr ? '<a class="tsk-btn ghost" href="propertytrack.html?nav=settings#cfTasks" title="Who assigns, and who sees whose tasks">Who sees what</a>' : '')
       + (mgr ? '<button type="button" class="tsk-btn primary" onclick="PinTasks.create()">+ Assign task</button>' : '')

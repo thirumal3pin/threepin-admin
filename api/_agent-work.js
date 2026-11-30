@@ -634,6 +634,9 @@ async function leadSave(db, user, body) {
   const ownLead = lc(lead.assignedAgent) === me || lc(lead.secondaryAgent) === me;
   if (user.role === 'agent' && !ownLead) Object.keys(patch).filter(k => k.split('.')[0] === 'propertyCodes' || k.split('.')[0] === 'unlinkedPropertyIds').forEach(k => { delete patch[k]; refused.push(k); });
   if (!Object.keys(patch).filter(k => k !== 'updatedAt' && k !== 'updatedBy').length) return json({ ok: true, unchanged: true, refused });
+  // When a requirement field was last edited, in the server's time (matching: the newest of a field,
+  // a brief note and the AI's read of the chat wins — shared-assets/match-engine.js).
+  ['enquiryType', 'propertyInterest', 'budget'].forEach(f => { if (f in patch && String(patch[f] || '') !== String(lead[f] || '')) patch['fieldAt.' + f] = Date.now(); });
   await writeLead(db, user.tenantId, ref, patch, 'update');
   // A visit on someone else's property, marked done or called off from the lead: its agents hear.
   const after = { ...lead };

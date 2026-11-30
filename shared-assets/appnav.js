@@ -93,11 +93,12 @@
       note: 'Team chat, and a thread for every request',
     },
     {
-      id: 'today', label: 'Daily task', icon: 'fa-regular fa-sun', page: 'crm', nav: 'today', tab: 'tasks',
-      note: 'Your visits and tasks for today',
+      // "Daily task" until 30 Nov 2026: now only the team's work for you (clients' work is My Day).
+      id: 'today', label: 'My Tasks', icon: 'fa-regular fa-square-check', page: 'crm', nav: 'today', tab: 'tasks',
+      note: 'Tasks, meetings and notes the team asked of you',
     },
     {
-      id: 'tasks', label: 'Tasks', icon: 'fa-solid fa-list-check', page: 'crm', nav: 'tasks', badge: 'tasks', tab: 'tasks',
+      id: 'tasks', label: 'Team tasks', icon: 'fa-solid fa-list-check', page: 'crm', nav: 'tasks', badge: 'tasks', tab: 'tasks',
       note: 'Work assigned to the team, and to you',
     },
     {
@@ -378,8 +379,10 @@
     // A seller with no listing card is revenue sitting untouched — it earns
     // the same red treatment as an overdue follow-up or a property missing data.
     var alert = item.badge === 'followups' || item.badge === 'missing' || item.badge === 'sellers' || item.badge === 'posting' || item.badge === 'tasks' || item.badge === 'myday' || item.badge === 'messages' || item.badge === 'team';
-    return '<span class="rl-badge' + (alert ? ' alert' : '') + '" aria-hidden="true">' + (n > 99 ? '99+' : n) + '</span>'
-      + '<span class="sr-only"> (' + n + ')</span>';
+    // What the number counts, in words (My Day's badge is approvals only — not the whole day).
+    var words = { myday: 'approvals waiting', messages: 'unread', tasks: 'tasks late or due today', followups: 'follow-ups due' }[item.badge];
+    return '<span class="rl-badge' + (alert ? ' alert' : '') + '" aria-hidden="true"' + (words ? ' title="' + n + ' ' + words + '"' : '') + '>' + (n > 99 ? '99+' : n) + '</span>'
+      + '<span class="sr-only"> (' + n + (words ? ' ' + words : '') + ')</span>';
   }
 
   function itemHtml(item) {
@@ -712,6 +715,9 @@
   window.AppNav = {
     openLayer: openLayer,
     closeLayer: closeLayer,
+    // Run fn once our own step back (closeLayer) has landed and every popstate listener has seen it —
+    // a view switched before then is read by other pages' Back handlers as the person pressing Back.
+    afterBack: function (fn) { if (skipPops) afterPop.push(function () { setTimeout(fn, 0); }); else fn(); },
     /* cfg: { console, select(nav, item), signOut(), user } */
     boot: function (options) {
       cfg = options || {};

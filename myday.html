@@ -20,9 +20,16 @@
 <link rel="stylesheet" href="shared-assets/agent-ui.css">
 <link rel="stylesheet" href="shared-assets/agent-matches.css">
 <style>
-  .hello { margin: 2px 4px 14px; }
-  .hello b { font-size: 20px; letter-spacing: -.01em; display: block; }
-  .hello small { color: var(--ink3); }
+  /* Greeting and date on one line, Today / History small at the right: the counts and the first rows
+     come up on a phone (advisor, 30 Nov 2026). */
+  .dayhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 2px 4px 12px; }
+  .hello { min-width: 0; }
+  .hello b { font-size: 20px; letter-spacing: -.01em; display: block; line-height: 1.25; }
+  .hello small { color: var(--ink3); font-size: 13px; display: block; }
+  .seg.mini { display: inline-flex; flex: none; padding: 3px; gap: 2px; }
+  .seg.mini button { padding: 6px 11px; font-size: 13px; min-height: 36px; }
+  @media (pointer: coarse) { .seg.mini button { min-height: 44px; } }
+  @media (max-width: 600px) { .hello b { font-size: 18px; } }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-bottom: 6px; }
   .who-sel select { max-width: 320px; }
   .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 8px; text-align: center; text-decoration: none; color: inherit; }
@@ -45,6 +52,52 @@
   .selecting .item [data-quick], .selecting .item [data-reject], .selecting .item [data-decide], .selecting .item > .bd > .qa-terms { display: none; }
   .selecting .item { cursor: default; }
   @media (forced-colors: active) { .item.picked { outline: 2px solid Highlight; outline-offset: -2px; } }
+  /* The two rows (owner, 30 Nov 2026 — "as on Meta Ads Leads"): row 1 the counts of what waits on
+     me, row 2 narrower chips. Tapping either shows only those below. Phones: three tiles a row, so
+     every count is seen without scrolling; the chips scroll sideways in one line. */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; margin: 0 0 10px; }
+  .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 44px; padding: 11px 12px;
+    text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--border); border-radius: 12px; cursor: pointer; text-decoration: none; }
+  .tile b { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+  .tile small { font-size: 12px; color: var(--ink3); line-height: 1.3; }
+  .tile.hot b { color: light-dark(#B42318, #FF9C9C); }
+  .tile.warn b { color: var(--brand-ink); }
+  .tile[aria-pressed="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); background: var(--brand-soft); }
+  .tile.zero b, .tile.zero .l { color: var(--ink3); }
+  /* Not urgent today: one closed group at the bottom. */
+  .more-box { margin-top: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .more-box > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 48px; padding: 10px 14px; cursor: pointer; list-style: none; }
+  .more-box > summary::-webkit-details-marker { display: none; }
+  .more-box > summary::before { content: '▸'; color: var(--ink3); transition: transform .15s; }
+  .more-box[open] > summary::before { transform: rotate(90deg); }
+  .more-box > summary .t { font-weight: 700; font-size: 14px; }
+  .more-box > summary .n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg2); color: var(--ink2); font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+  .more-box > summary small { flex-basis: 100%; color: var(--ink3); font-size: 12.5px; padding-left: 18px; }
+  .more-box > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 12px; }
+  .more-box > div { padding: 0 10px 10px; }
+  @media (prefers-reduced-motion: reduce) { .more-box > summary::before { transition: none; } }
+  .tile.team { background: light-dark(#EEF4FF, rgba(80,140,255,.10)); border-color: light-dark(#D3E2FF, rgba(80,140,255,.28)); }
+  .tile.team .l { color: light-dark(#1D4ED8, #9DBBFF); }
+  .tile:focus-visible, .mx-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  @media (hover: hover) { .tile:hover { border-color: var(--ink3); } .tile[aria-pressed="true"]:hover { border-color: var(--brand); } }
+  #chips .mx-chips { padding-bottom: 4px; margin-bottom: 4px; }
+  .mx-chip.clear { border-style: dashed; color: var(--brand-ink); background: transparent; }
+  @media (pointer: coarse) { #chips .mx-chip { min-height: 44px; } }
+  @media (max-width: 600px) {
+    .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .tile { padding: 9px 10px; }
+    .tile b { font-size: 21px; }
+    .tile .l { font-size: 12.5px; }
+    .tile small { font-size: 11.5px; }
+    /* One line of chips, scrolled sideways; the fade says there is more. */
+    #chips .mx-chips { contain: inline-size; padding-right: 24px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  }
+  .filtered-empty { margin-top: 14px; }
+  .item .callbtn { flex: none; align-self: center; }
+  .item small.going { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .item small.going .tag { margin: 0; }
+  .item small.next { color: var(--ink2); margin-top: 2px; }
 </style>
 <link rel="stylesheet" href="shared-assets/theme.css">
 </head>
@@ -57,13 +110,16 @@
   </header>
   <main class="wrap" id="main">
     <div class="who-sel" id="whoSel" hidden><label for="who" class="note" style="margin:0">Day of</label><select id="who" aria-label="Whose day"></select></div>
-    <div class="hello" id="hello"></div>
-    <div class="seg" role="tablist" id="tabs">
-      <button type="button" role="tab" data-tab="today" aria-selected="true">Today</button>
-      <button type="button" role="tab" data-tab="history" aria-selected="false">History</button>
+    <div class="dayhead">
+      <div class="hello" id="hello"></div>
+      <div class="seg mini" role="tablist" id="tabs">
+        <button type="button" role="tab" data-tab="today" aria-selected="true">Today</button>
+        <button type="button" role="tab" data-tab="history" aria-selected="false">History</button>
+      </div>
     </div>
     <div id="tab-today">
-      <div class="stats" id="stats"></div>
+      <div class="tiles" id="stats" role="group" aria-label="Waiting on you today"></div>
+      <div id="chips"></div>
       <div id="sections"><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div></div>
     </div>
     <div id="tab-history" hidden>

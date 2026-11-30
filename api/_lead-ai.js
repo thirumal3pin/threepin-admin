@@ -131,7 +131,7 @@ export const LEAD_AI_SYSTEM = [
   '',
   'WANT — buyers and tenants only (intent buy, rent or invest); null for sell, rent_out, vendor and unclear. What THEY are looking for, from the lead\'s own words, the team notes and TailorTalk\'s requirement profile — never from a property 3 PIN sent or an ad they pasted. Latest statement wins.',
   '- deal: buy, rent (monthly), lease (lump-sum lease deposit), either (only if they said they are open to both), unknown.',
-  '- budget_min / budget_max in rupees (1.5 Cr = 15000000, 45k = 45000); budget_unit total (purchase), per_month (rent) or lease_amount; null and "unknown" when not stated. One figure → budget_max only.',
+  '- budget_min / budget_max in rupees (1.5 Cr = 15000000, 45k = 45000); budget_unit total (purchase), per_month (rent) or lease_amount; null and "unknown" when not stated. One figure → budget_max only. When the budget, areas, bedrooms or type changed over time, give ONLY the latest statement — take min and max from that one statement, never an old minimum with a new maximum (earlier "1.3 to 1.5 Cr", later "1.8 to 2 Cr" → 18000000 to 20000000), and list only the latest areas.',
   '- areas: the localities, roads or corridors they want, as they wrote them (e.g. ["Velachery", "OMR"]). bhk: bedroom counts wanted. types: only those they named or clearly meant.',
   '- ready_by: "immediate" if they need it now, else "YYYY-MM" for a stated deadline, else null. size_sqft_min: only a stated minimum.',
   '- areas_excluded: localities they said they do NOT want ("not interested in Mogappair", "anything except OMR"), as they wrote them; [] if none. Never put an excluded place in areas.',

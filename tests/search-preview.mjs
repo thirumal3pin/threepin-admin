@@ -109,11 +109,11 @@ for (const [name, width] of [['desk', 1280], ['phone', 390]]) {
     // Adyar is offered only as a nearby area, saying so.
     && q.filter(r => /lst_b/.test(r.href)).every(r => /Adyar · [\d.]+ km from T Nagar/.test(r.text));
   if (!qOk) errs.push(`${name}: seller-board suggestions wrong for "Tnagar": ${JSON.stringify(q)}`);
-  await p.evaluate(() => setStatus('ready', document.querySelector('#statusFilters .fbtn') || document.createElement('b')));
+  await p.click('#catRows [data-chip="ready"]');   // Ready to move (the category rows, since 30 Nov 2026)
   await p.waitForTimeout(250);
   const qReady = await p.evaluate(() => document.querySelectorAll('#nearMisses a.nm-q').length);
   if (qReady) errs.push(`${name}: seller-board suggestions shown with Ready picked`);
-  await p.evaluate(() => setStatus('all', document.querySelector('#statusFilters .fbtn') || document.createElement('b')));
+  await p.click('#catRows [data-chip="ready"]');   // off again
   await p.waitForTimeout(150);
   console.log(`   ${name}: seller board suggestions for "Tnagar": ${q.length} (ok: ${qOk}); with Ready: ${qReady}`);
   // The new seller: its own group, labelled, linking to the board's Sellers list, never in the cards group.

@@ -317,98 +317,19 @@ for (const run of RUNS) {
   ok('list: the name carries the same chips', /Asked for a call/.test(list.c1) && /No WhatsApp msgs/.test(list.c6), JSON.stringify(list));
   if (run.name === 'laptop-light') await page.screenshot({ path: join(OUT, `campaign-lead-list-${run.name}.png`) });
 
-  // ── DAILY TASK ──
+  // ── MY TASKS (was Daily task) ──
+  // Since 30 Nov 2026 a campaign reply is clients' work: it is listed on My Day (myday.html, checked in
+  // tests/myday-rows-preview.mjs: what they asked, "Call at …" for a named time, the next step, Call),
+  // and its lead page carries Call · WhatsApp · Log follow-up · Handled (checked below). Not here too.
   await page.evaluate(() => toggleView('today'));
   await wait(500);
-  const day = await page.evaluate(() => {
-    const sec = [...document.querySelectorAll('#todayView .td-sec')].find(s => /Replied to campaigns/.test(s.textContent));
-    const all = sec ? [...sec.querySelectorAll('details.td-row')] : [];
-    const rows = sec ? [...sec.querySelectorAll(':scope > details.td-row')] : [];
-    const known = sec ? [...sec.querySelectorAll('.td-known details.td-row')] : [];
-    const read = r => r.textContent.replace(/\s+/g, ' ').trim();
-    const find = re => all.find(r => re.test(r.textContent));
-    const actsOf = r => r ? [...r.querySelectorAll('.td-acts .td-act')].map(b => b.textContent.trim()) : [];
-    const lata = find(/Later Lata/), raghu = find(/Referral Raghu/), selvi = find(/Seller Selvi/), lak = find(/Loan Lakshmi/), bala = find(/Bala Booked/), naveen = find(/Naveen/), meena = find(/Meena/);
-    [lata, raghu, selvi, lak, bala, naveen, meena].forEach(r => { if (r) r.open = true; });
-    const calls = [...document.querySelectorAll('#todayView .td-sec')].find(s => /Calls due/.test(s.textContent));
-    const kavya = rows.find(r => /Kavya/.test(r.textContent));
-    if (kavya) kavya.open = true;
-    const opted = all.find(r => /Opted Person/.test(r.textContent));
-    if (opted) opted.open = true;
-    return {
-      there: !!sec, n: rows.length, order: rows.map(r => (r.querySelector('.td-who') || {}).textContent || ''),
-      known: known.map(r => (r.querySelector('.td-who') || {}).textContent || ''), knownHead: sec && sec.querySelector('.td-known-h') ? sec.querySelector('.td-known-h').textContent : '',
-      count: sec && sec.querySelector('.td-n') ? sec.querySelector('.td-n').textContent : '',
-      lata: lata ? read(lata) : '', lataTime: lata ? lata.querySelector('.td-time').textContent : '', lataLate: !!(lata && lata.classList.contains('is-late')),
-      raghu: raghu ? read(raghu) : '', selvi: selvi ? read(selvi) : '', lak: lak ? read(lak) : '', bala: bala ? read(bala) : '',
-      naveen: naveen ? read(naveen) : '', naveenActs: actsOf(naveen), meena: meena ? read(meena) : '', meenaActs: actsOf(meena), raghuActs: actsOf(raghu),
-      arun: !!find(/Arun Confirmed/),
-      kavya: kavya ? read(kavya) : '', kavyaActs: kavya ? [...kavya.querySelectorAll('.td-acts .td-act')].map(b => b.textContent.trim()) : [],
-      kavyaMine: !!(kavya && kavya.classList.contains('is-mine')),
-      opted: opted ? read(opted) : '', optedActs: opted ? [...opted.querySelectorAll('.td-acts .td-act')].map(b => b.textContent.trim()) : [],
-      seen: (rows.find(r => /Ravi Kumar/.test(r.textContent)) || { querySelector: () => null }).querySelector('summary .td-seen'),
-      ravi: read(rows.find(r => /Ravi Kumar/.test(r.textContent)) || document.createElement('i')),
-      kavyaInCalls: !!(calls && /Kavya/.test(calls.textContent)),
-      sub: document.querySelector('#todayView .td-sub').textContent,
-      sort: !!(sec && sec.querySelector('.td-sort select')),
-      overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth)
-    };
-  });
-  ok('Daily task: a "Replied to campaigns" section', day.there);
-  ok('...listing the seven replies that need a person, not the handled one', day.n === 7 && day.count === '7' && !day.order.some(t => /Hari/.test(t)), JSON.stringify(day.order));
-  ok('...yours first, then newest first, then the ones with a time they named',
-    ['Kavya', 'Raghu', 'Selvi', 'Lakshmi', 'Bala', 'Ravi', 'Lata'].every((n, i) => new RegExp(n).test(day.order[i] || '')), JSON.stringify(day.order));
-  ok('...the opt-out, "stop offers" and "not this one" listed under, uncounted, as "nothing to do"',
-    /Just so you know/.test(day.knownHead) && day.known.length === 3 && /Naveen/.test(day.known[0]) && /Meena/.test(day.known[1]) && /Opted/.test(day.known[2]), JSON.stringify(day.known));
-  ok('...an "ok" / visit confirmed never appears', !day.arun);
-  ok('...a referral: get the friend\'s name & number', /Wants to refer someone — get the name & number/.test(day.raghu) && /Next step\s*Call and get their friend’s name & number/.test(day.raghu) && day.raghuActs.includes('📞 Call'), day.raghu.slice(0, 300));
-  ok('...an owner: wants to sell or list', /Wants to sell\/list a property/.test(day.selvi) && /Next step\s*Call about their property/.test(day.selvi), day.selvi.slice(0, 300));
-  ok('...a loan: home-loan help', /Needs home-loan help/.test(day.lak) && /Next step\s*Call and talk them through the home loan/.test(day.lak), day.lak.slice(0, 300));
-  ok('..."found" in Negotiating: check if it was with us', /Says they booked — check if it was with us/.test(day.bala) && /Next step\s*Call — find out whether it was with us/.test(day.bala), day.bala.slice(0, 300));
-  ok('..."call me after 6": "Call at …" with the time it named, and not late', /Call at \d{1,2}(:\d\d)? (AM|PM) (today|tomorrow)/.test(day.lata) && !day.lataLate && /Next step\s*Call them — at /.test(day.lata), day.lata.slice(0, 300) + ' / ' + day.lataTime);
-  ok('..."not this one": noted, no call, says other offers still go', day.naveenActs.includes('✓ Noted') && !day.naveenActs.some(a => /Call/.test(a)) && /Not interested in “ANR003” — noted/.test(day.naveen) && /other offers still go/.test(day.naveen), day.naveen.slice(0, 300));
-  ok('..."stop offers": noted, says visit messages still go', day.meenaActs.includes('✓ Noted') && /Asked to stop offers \(visit messages still OK\)/.test(day.meena) && /visit messages still go/.test(day.meena), day.meena.slice(0, 300));
-  ok('...each with what they said', /Request a Call/.test(day.kavya) && /Liked it/.test(day.ravi), day.kavya.slice(0, 160));
-  ok('...the campaign, and the next step', /Sold out — ANR003/.test(day.kavya) && /Next step\s*Call them/.test(day.kavya), day.kavya);
-  ok('...open the lead, call, WhatsApp, log it, handled', ['Open lead', '📞 Call', '💬 WhatsApp', '✓ Log call', '✓ Handled'].every(a => day.kavyaActs.includes(a)), JSON.stringify(day.kavyaActs));
-  ok('...marked yours when you are its agent', day.kavyaMine);
-  ok('...an opt-out is noted, not called', day.optedActs.includes('✓ Noted') && !day.optedActs.some(a => /Call/.test(a)), JSON.stringify(day.optedActs));
-  ok('...and says there is nothing to do', /campaigns leave them out/.test(day.opted), day.opted);
-  ok('...the row you opened says when', /opened 5\dm ago/.test(day.ravi), day.ravi.slice(0, 140));
-  ok('...it has the sort box every section has', day.sort);
-  ok('...counted in the summary line — only the ones that need a person', /7 campaign replies/.test(day.sub), day.sub);
-  ok('...and the follow-up the reply set is not a second row under Calls due', !day.kavyaInCalls);
-  ok('Daily task: no sideways scroll', day.overflowX === 0, day.overflowX + 'px');
-  const spans = await page.evaluate(async () => {
-    PinToday.setSpan('month');
-    await new Promise(r => setTimeout(r, 100));
-    const sec = [...document.querySelectorAll('#todayView .td-sec')].find(s => /Replied to campaigns/.test(s.textContent));
-    const n = sec ? sec.querySelectorAll(':scope > details.td-row').length : -1;
-    PinToday.setSort('replies', 'old');
-    const first = sec ? ([...document.querySelectorAll('#todayView .td-sec')].find(s => /Replied to campaigns/.test(s.textContent)).querySelector('.td-who') || {}).textContent : '';
-    PinToday.setSort('replies', 'default');
-    PinToday.setSpan('day');
-    return { n, first };
-  });
-  ok('...the month view lists the same replies', spans.n === 7, String(spans.n));
-  ok('...and "Most overdue first" puts the oldest reply first', /Ravi/.test(spans.first || ''), spans.first);
-  await page.evaluate(() => {
-    const sec = [...document.querySelectorAll('#todayView .td-sec')].find(s => /Replied to campaigns/.test(s.textContent));
-    const k = sec && [...sec.querySelectorAll('details.td-row')].find(r => /Kavya/.test(r.textContent));
-    if (k) { k.open = true; sec.scrollIntoView({ block: 'start' }); }
-  });
-  await wait(150);
-  await page.screenshot({ path: join(OUT, `campaign-lead-today-${run.name}.png`) });
-  // The rows below: "call me after 6", and the lines only to know.
-  await page.evaluate(() => {
-    const sec = [...document.querySelectorAll('#todayView .td-sec')].find(s => /Replied to campaigns/.test(s.textContent));
-    const rows = sec ? [...sec.querySelectorAll('details.td-row')] : [];
-    rows.forEach(r => { r.open = /Later Lata|Meena/.test(r.textContent); });
-    const lata = rows.find(r => /Later Lata/.test(r.textContent));
-    if (lata) lata.scrollIntoView({ block: 'start' });
-  });
-  await wait(150);
-  await page.screenshot({ path: join(OUT, `campaign-lead-today-later-${run.name}.png`) });
+  const day = await page.evaluate(() => ({
+    replies: [...document.querySelectorAll('#todayView .td-sec')].some(s => /Replied to campaigns/.test(s.textContent)),
+    kavya: /Kavya Raman/.test(document.getElementById('todayView').textContent),
+    overflowX: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+  }));
+  ok('My Tasks: no campaign replies (they are on My Day)', !day.replies && !day.kavya, JSON.stringify(day));
+  ok('My Tasks: no sideways scroll', day.overflowX === 0, day.overflowX + 'px');
 
   // ── THE LEAD PAGE ──
   await page.evaluate(() => openDetail('C1'));
@@ -644,11 +565,9 @@ for (const run of RUNS) {
       calls: calls ? [...calls.querySelectorAll('.td-row')].map(x => x.textContent.replace(/\s+/g, ' ').trim()) : [], card: card() };
   });
   ok('after "Handled": the reply is gone from the bell', !after.bell.some(t => /Asked for a call after.*Kavya/.test(t)) && after.bell.some(t => /Ravi Kumar/.test(t)), JSON.stringify(after.bell));
-  ok('...gone from "Replied to campaigns"', !after.today.some(t => /Kavya/.test(t)) && after.today.length === 6 + 3, JSON.stringify(after.today));
-  // Noting the reply is not making the call: the follow-up it set is still owed until it is logged.
-  ok('...while the call it asked for is still due, once, under Calls due',
-    after.calls.filter(t => /Kavya/.test(t)).length === 1 && after.calls.some(t => /Asked for a call — Sold out/.test(t))
-    && after.bell.filter(t => /Kavya/.test(t)).length === 1, JSON.stringify(after.calls.filter(t => /Kavya/.test(t))));
+  // (The Replied-to-campaigns and Calls-due lists moved to My Day on 30 Nov 2026 — myday.html reads
+  // the same leadAttention rule, so a handled reply leaves it the same way.)
+  ok('...the bell still owes the call it asked for, once', after.bell.filter(t => /Kavya/.test(t)).length === 1, JSON.stringify(after.bell.filter(t => /Kavya/.test(t))));
   ok('...and its chip leaves the card', !/↩/.test(after.card), after.card.replace(/\s+/g, ' ').slice(0, 200));
 
   await ctx.close();

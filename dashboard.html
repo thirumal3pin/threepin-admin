@@ -76,8 +76,6 @@
       </div>
     </div>
     <div class="hstats" id="hstats">
-      <div class="hstat g"><div class="hstat-n" id="cR">0</div><div class="hstat-l">Ready</div></div>
-      <div class="hstat a"><div class="hstat-n" id="cU">0</div><div class="hstat-l">Upcoming</div></div>
       <div class="hstat t"><div class="hstat-n" id="cT">0</div><div class="hstat-l">Total</div></div>
     </div>
   </div>
@@ -103,9 +101,8 @@
   <div class="advchips" id="advChips"></div>
   <button class="mfilter-toggle" id="mfilterToggle" onclick="toggleMobileFilters()">⚙️ Filters & Sort</button>
   <div class="controls" id="controlsPanel">
-    <div class="fgroup" id="statusFilters"></div>
-    <div class="fdiv"></div>
-    <div class="fgroup" id="typeFilters"></div>
+    <!-- Ready / Upcoming, the type list and Hide Sold Out lived here until 30 Nov 2026: the two
+         category rows at the top of the grid (#catRows) do all three, with counts. -->
     <div class="ctrl-right">
       <!-- In the existing controls row on purpose. As its own block this was a
            whole extra row inside a position:sticky header, which pinned ~40px
@@ -150,6 +147,10 @@
          hint that the button had even registered. -->
     <div class="brief-msg" id="briefMsg" role="status" hidden></div>
   </div>
+  <!-- The categories (owner, 30 Nov 2026): row 1 Residential / Commercial × buy / rent with counts,
+       row 2 the types, readiness and new / resale inside the one picked — tap to filter, as on Meta
+       Ads Leads. Rules: shared-assets/property-category.js. -->
+  <div id="catRows" class="cat-rows"></div>
   <div class="gmeta">
     <div class="gmeta-l" id="rCnt"></div>
     <!-- An agent's Mine / Shared / All (dashboard-assets/agent-mode.js): here, not in the filters, so a
@@ -544,6 +545,7 @@
 <script src="map-assets/map-view.js"></script>
 <script src="dashboard-assets/auth.js"></script>
 <script src="dashboard-assets/property-view.js"></script>
+<script src="shared-assets/property-category.js"></script>
 <script src="dashboard-assets/app.js"></script>
 <script src="dashboard-assets/brochure-form.js"></script>
 <!-- The code rules the Property & Media board's brochure panel uses, so both places agree on what a duplicate is. -->

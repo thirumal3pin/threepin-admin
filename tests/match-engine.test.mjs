@@ -659,6 +659,51 @@ check('200 leads under 1.5 s', bulk < 1500, bulk + 'ms');
 }
 
 // ═══════ RESULT ═══════
+// ═══════ REQUIREMENT CHANGED — THE LATEST WINS (owner, 30 Nov 2026) ═══════
+// "A client first enquired about a 5BHK villa in Kilpauk worth 5 Cr, but later her requirement changed
+// — areas, budget, specs modified over the conversation or through the latest notes — and her matching
+// properties should change." The real case: fields from July, a note this morning.
+section('Requirement changed — the latest wins');
+{
+  const july = NOW - 120 * DAY, today = NOW - 2 * 3600000;
+  const kilpaukVilla = prop({ id: 'KILV', propertyCode: 'KILV001', name: 'Orchards - Kilpauk Villa', type: 'Villa', location: 'Kilpauk', config: '5BHK', startingPrice: 'DM us to know price details', sqftRange: '3750 sq ft' });
+  const adyar3 = prop({ id: 'ADY3', propertyCode: 'ADY003', name: '3 BHK, Adyar', type: 'Apartments', location: 'Adyar', config: '3 BHK', startingPrice: '₹1.95 Cr', sqftRange: '1450 sq ft' });
+  const base = { propertyInterest: '5BHK in Kilpauk Orchids', budget: '1.3 to 1.5 Cr', createdAt: july, updatedAt: NOW - 3600000 };
+  const brief = { text: 'within city - 3bhk - 1.8 to 2Cr, south chennai - alwarpet, Tnagar, Adyar', createdAt: today };
+  const now = profileOf(lead({ ...base, lastNote: brief }));
+  eq('a newer brief note sets the bedrooms (3, not July’s 5)', J(now.bhk && now.bhk.values), '[3]');
+  check('…and the budget (1.8–2 Cr, not July’s 1.3–1.5)', now.budget && now.budget.min === 18000000 && now.budget.max === 20000000, J(now.budget));
+  check('…and the areas (Adyar, T Nagar, Alwarpet — not Kilpauk)', now.localities && !now.localities.keys.some(k => /kilpauk/i.test(k)) && now.localities.keys.some(k => /adyar/i.test(k)), J(now.localities && now.localities.keys));
+  const area = M.areaModelFor([kilpaukVilla, adyar3]);
+  const sv = M.score(now, M.propertyProfile(kilpaukVilla), { area }), sa = M.score(now, M.propertyProfile(adyar3), { area });
+  check('the 5 BHK Kilpauk villa is no longer worth a call', (sv.vetoed || sv.pct < 70), J({ pct: sv.pct, vetoed: sv.vetoed }));
+  check('…and a 3 BHK in Adyar at ₹1.95 Cr now ranks above it', sa.pct > sv.pct && !sa.vetoed, J({ adyar: sa.pct, villa: sv.pct }));
+  // A follow-up tap today moved updatedAt — it must not make the July fields "new".
+  const touched = profileOf(lead({ ...base, updatedAt: NOW - 60000, lastNote: brief }));
+  eq('a follow-up tap does not make the old fields new again', J(touched.bhk && touched.bhk.values), '[3]');
+  // The other way round: the field edited AFTER the note wins.
+  const edited = profileOf(lead({ ...base, budget: '3 Cr', fieldAt: { budget: NOW - 600000 }, lastNote: brief }));
+  check('a Budget edited after the note wins (3 Cr)', edited.budget && edited.budget.max === 30000000, J(edited.budget));
+  // A field edited after the AI read beats the AI read; an AI read of a newer chat beats an old field.
+  const want = { deal: 'buy', budget_min: 13000000, budget_max: 20000000, budget_unit: 'total', bhk: [3], types: ['apartment'], areas: ['T Nagar'] };
+  const aiNewer = profileOf(lead({ ...base, ai: { at: today, want } }));
+  check('the AI’s read of a newer chat beats July’s Budget field', aiNewer.budget && aiNewer.budget.max === 20000000, J(aiNewer.budget));
+  const fieldNewer = profileOf(lead({ ...base, budget: '2.5 Cr', fieldAt: { budget: today + 3600000 }, ai: { at: today, want } }));
+  check('…and a Budget edited after the AI read beats the AI', fieldNewer.budget && fieldNewer.budget.max === 25000000, J(fieldNewer.budget));
+  // A visit record is not a new brief.
+  const visit = profileOf(lead({ ...base, lastNote: { text: 'Showed her the 3 BHK in Adyar at 1.9 Cr, liked the balcony', createdAt: today } }));
+  eq('a visit note ("showed her the 3 BHK in Adyar") does not replace the requirement', J(visit.bhk && visit.bhk.values), '[5]');
+  // A reviewed (saved) requirement goes out of date when a newer brief note restates it.
+  const savedReq = { items: [{ status: 'active', deal: 'buy', types: ['villa'], bhk: [5], locations: [{ name: 'Kilpauk' }], budget: { min: 13000000, max: 15000000 } }], src: 'reviewed', at: july + DAY, fp: M.reqFingerprint(lead(base)) };
+  check('a saved requirement is current until the client restates it', !M.activeItems(lead({ ...base, reqs: savedReq })).stale);
+  check('…and out of date once a newer brief note does', M.activeItems(lead({ ...base, reqs: savedReq, lastNote: brief })).stale);
+  // Unknown price with a known budget: never shown as worth a call until someone has the price.
+  const old = profileOf(lead({ propertyInterest: '5BHK villa in Kilpauk', budget: '6 Cr' }));
+  const su = M.score(old, M.propertyProfile(kilpaukVilla), { area });
+  check('a perfect fit with no price on record is held under “Worth a call”', su.pct <= 69 && !su.vetoed, J({ pct: su.pct }));
+  check('…and says to check the price against their budget', (su.unknown || []).some(u => u.key === 'budget' && /check it fits their/.test(u.why)), J(su.unknown));
+}
+
 console.log('\n' + '─'.repeat(64));
 if (failed) {
   console.log(`${passed} passed, ${failed} FAILED\n`);

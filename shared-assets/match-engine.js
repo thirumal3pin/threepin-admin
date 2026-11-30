@@ -419,6 +419,17 @@
   // subcollection. Matching runs over every lead on a board at once, so one
   // Firestore read per lead would be hundreds of reads per screen. `notes`
   // are used when the caller already has them (the open lead panel does).
+  const VISIT_SAID = /\b(?:visit(?:ed|ing)?|showed|shown|show(?:ing)?\s+(?:him|her|them)|saw|seen|liked|disliked|went\s+to|took\s+(?:him|her|them))\b/i;
+  const BHK_SAID = /\b\d(?:\.5)?\s*(?:bhk|bed\s*rooms?|bedrooms?)\b/i;
+  function isBrief(text) {
+    const t = String(text || '');
+    if (t.length < 8 || VISIT_SAID.test(t)) return false;
+    let n = 0;
+    try { if (moneySpans(t).some(r => r[1] >= 5 * LAKH)) n++; } catch (e) { /* no money */ }
+    if (BHK_SAID.test(t)) n++;
+    try { if (G().resolveAll(t).length || ZONE_SAID.some(([, re]) => re.test(t.toLowerCase()))) n++; } catch (e) { /* no gazetteer */ }
+    return n >= 2;
+  }
   function leadTexts(lead) {
     const out = [];
     const add = (text, at, src, authority) => {
@@ -426,11 +437,15 @@
       if (t) out.push({ text: t, at: at || 0, src, authority: authority == null ? 1 : authority });
     };
     const base = lead.updatedAt || lead.createdAt || 0;
+    // A curated field is as new as its last EDIT (lead.fieldAt, stamped wherever it changes since
+    // 30 Nov 2026), never as new as the lead's last touch: a follow-up tap today must not make a
+    // July "5BHK in Kilpauk" outrank this morning's "3 BHK, 2 Cr, Adyar". Not stamped: when the lead came in.
+    const fieldAt = f => (lead.fieldAt && Number(lead.fieldAt[f])) || lead.createdAt || 0;
 
     // ── curated fields ──
-    add(lead.propertyInterest, base, 'Property / Locality', 3);
-    add(lead.budget, base, 'Budget', 3);
-    add(lead.enquiryType, base, 'Enquiry type', 2);
+    add(lead.propertyInterest, fieldAt('propertyInterest'), 'Property / Locality', 3);
+    add(lead.budget, fieldAt('budget'), 'Budget', 3);
+    add(lead.enquiryType, fieldAt('enquiryType'), 'Enquiry type', 2);
 
     // ── TailorTalk's AI profile: the richest requirement text we hold ──
     const tt = lead.tt || {};
@@ -456,8 +471,14 @@
     if (typeof tt.latestAsk === 'string') add(tt.latestAsk, ttAt, 'Their latest ask', 1);
 
     // ── the team's own words ──
-    if (lead.lastNote) add(lead.lastNote.text, lead.lastNote.createdAt, 'Latest note', 2);
-    (lead.notes || []).forEach(n => add(n && n.text, n && n.createdAt, 'Note', 2));
+    // A note that reads as a brief — it states the budget, the bedrooms or the area (two of them),
+    // and says nothing about a visit — is the requirement as it stands now (owner, 30 Nov 2026: "when
+    // areas, budget, specs are modified over conversation or through latest notes, their matching
+    // properties should change"). It counts as requirement text at the fields' authority, so the
+    // newest of them wins. A visit record ("showed him the plot, he wants a flat") stays a note.
+    const noteAs = (text, at, src) => add(text, at, isBrief(text) ? 'Requirement (from a note)' : src, isBrief(text) ? 3 : 2);
+    if (lead.lastNote) noteAs(lead.lastNote.text, lead.lastNote.createdAt, 'Latest note');
+    (lead.notes || []).forEach(n => { if (n && !(lead.lastNote && n.createdAt === lead.lastNote.createdAt && n.text === lead.lastNote.text)) noteAs(n.text, n.createdAt, 'Note'); });
 
     // ── what the automation concluded ──
     const ai = lead.ai || {};
@@ -530,7 +551,7 @@
         const rates = (m.psf || []).concat(m.price || []).filter(r => r[0] >= 1500 && r[1] <= 100000);
         if (rates.length) {
           const hi = Math.max.apply(null, rates.map(r => r[1]));
-          return { min: Math.round(hi * 0.7), max: hi, firm: true, flexible: /\b(?:around|approx|about|flexible|negotiable)\b/.test(s), mode: 'psf', stated: `₹${hi.toLocaleString('en-IN')} per sq ft`, src: t.src };
+          return { min: Math.round(hi * 0.7), max: hi, firm: true, flexible: /\b(?:around|approx|about|flexible|negotiable)\b/.test(s), mode: 'psf', stated: `₹${hi.toLocaleString('en-IN')} per sq ft`, src: t.src, at: t.at };
         }
       }
       const rentish = RENTISH.test(s), leaseish = LEASEISH.test(s);
@@ -567,7 +588,7 @@
       // who says "above 3" is telling us the segment, not their limit.
       if (!ranged && MIN_SAID.test(s)) {
         return { min: lo, max: Math.round(lo * 1.6), firm: false, flexible: true, mode, minOnly: true,
-          stated: 'above ' + fmtMoney(lo) + per, src: t.src };
+          stated: 'above ' + fmtMoney(lo) + per, src: t.src, at: t.at };
       }
       return {
         min: ranged ? lo : Math.round(lo * (mode === 'monthly' ? 0.75 : 0.7)),
@@ -577,7 +598,8 @@
         ceiling,
         mode,
         stated: (ranged ? fmtMoney(lo) + ' – ' : '') + fmtMoney(hi) + per,
-        src: t.src
+        src: t.src,
+        at: t.at
       };
     }
     return null;
@@ -1335,12 +1357,14 @@
     // this is where the area, the bedrooms and the type are read from.
     if (want) {
       const at = (lead.ai && lead.ai.at) || 0;
-      if (want.areas.length) texts.push({ text: want.areas.join(', '), at, src: 'AI read of the chat', authority: 2.5 });
+      // At the fields' authority: whichever was said later wins (a field edited after the AI read
+      // beats it; the AI's read of a newer chat beats an old field).
+      if (want.areas.length) texts.push({ text: want.areas.join(', '), at, src: 'AI read of the chat', authority: 3 });
       const bits = [];
       if (want.bhk.length) bits.push(want.bhk.join(' or ') + ' BHK');
       if (want.types.length) bits.push(want.types.map(t => WANT_TYPE_WORD[t] || t).join(' or '));
-      if (bits.length) texts.push({ text: bits.join(' '), at, src: 'AI read of the chat', authority: 2.5 });
-      if (want.areasExcluded.length) texts.push({ text: 'Not interested in ' + want.areasExcluded.join(', '), at, src: 'AI read of the chat', authority: 2.5 });
+      if (bits.length) texts.push({ text: bits.join(' '), at, src: 'AI read of the chat', authority: 3 });
+      if (want.areasExcluded.length) texts.push({ text: 'Not interested in ' + want.areasExcluded.join(', '), at, src: 'AI read of the chat', authority: 3 });
       texts.sort((a, b) => (b.authority - a.authority) || (b.at - a.at));
     }
     const seen = seenProperties(l, o.inventory);
@@ -1350,9 +1374,13 @@
     const bhk = readBhk(texts);
     let types = readTypes(texts, bhk);
     let budget = readBudget(texts, dealHint);
-    // The curated Budget field wins; otherwise the AI's read of the chat beats a number mentioned
-    // in passing in a note.
-    if (want && want.budget && (!budget || budget.src !== 'Budget')) budget = want.budget;
+    // Latest wins (30 Nov 2026). The AI's read of the chat replaces the budget read from the texts
+    // unless that budget was typed by a person (a reviewed requirement, or a field or brief note that
+    // is newer than the AI read). A brief note usually triggers the AI read that follows it within
+    // minutes — the person's own words win that tie.
+    const aiAt = (lead.ai && lead.ai.at) || 0;
+    const typed = budget && (/Reviewed requirement/.test(budget.src) || ((budget.at || 0) + 15 * 60000 >= aiAt && /Budget|Property \/ Locality|Requirement \(from a note\)/.test(budget.src)));
+    if (want && want.budget && (!budget || !typed)) budget = want.budget;
     const localities = readLocalities(texts);
     let size = readSize(texts);
     if (!size && want && want.sizeMin) size = { min: want.sizeMin, max: Math.round(want.sizeMin * 1.6), src: 'AI read of the chat' };
@@ -1577,7 +1605,11 @@
   function activeItems(lead) {
     const r = lead && lead.reqs;
     const items = r && Array.isArray(r.items) ? r.items.filter(x => x && typeof x === 'object' && (x.status || 'active') === 'active') : [];
-    const stale = !!(r && r.fp && r.fp !== reqFingerprint(lead));
+    // Out of date when the fields it was saved over have changed — or when the requirement has been
+    // restated since (a field edited, or a brief note written, after it was saved: 30 Nov 2026).
+    const restated = Math.max(0, ...Object.values((lead && lead.fieldAt) || {}).map(Number).filter(isFinite),
+      lead && lead.lastNote && isBrief(lead.lastNote.text) ? Number(lead.lastNote.createdAt) || 0 : 0);
+    const stale = !!(r && ((r.fp && r.fp !== reqFingerprint(lead)) || (r.at && restated > r.at)));
     return { items, reviewed: !!(r && r.src === 'reviewed'), at: (r && r.at) || 0, stale };
   }
   // Every live requirement of one lead, each as its own profile. The first is the main one (the
@@ -1992,7 +2024,10 @@
           const sc = over <= 1.05 ? 0.85 : over <= 1.12 ? 0.6 : over <= 1.25 ? 0.3 : 0.08;
           return { s: sc, why: `₹${Math.round(p.psfLo).toLocaleString('en-IN')}/sq ft — ${Math.round((over - 1) * 100)}% over their ₹${Math.round(r.budget.max).toLocaleString('en-IN')}/sq ft` };
         }
-        if (p.priceLo == null) return unknown(`no ${p.deal === 'rent' ? 'rent' : 'price'} on record for this property`, 'Get the price from the owner or builder');
+        // Their budget is known and this property's price is not ("DM for price"): it cannot be shown as
+        // worth a call until someone has the price — a 5 BHK villa may be far past a 2 Cr budget
+        // (owner, 30 Nov 2026). Scored below the usual prior, and held under "Worth a call".
+        if (p.priceLo == null) return { ...unknown(`no ${p.deal === 'rent' ? 'rent' : 'price'} on record — check it fits their ${r.budget.stated || 'budget'}`, 'Get the price from the owner or builder'), prior: 0.35, cap: 0.69 };
         if (r.budget.mode !== p.priceMode) {
           // A monthly rent and a sale price (or a lease amount) are not the same money. When the
           // deal itself differs the deal veto has already said so; this is the leftover case.

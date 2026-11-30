@@ -1,8 +1,8 @@
-// ═══════ DAILY TASK — what the person signed in has to do today ═══════
+// ═══════ MY TASKS (was "Daily task") — the work the TEAM gave the person signed in ═══════
 //
-// Every other screen in the CRM is a view of the leads. This one is a view of
-// the DAY: the visits that are booked, the calls that are due, and the things
-// a colleague has asked of you, in the order they come at you.
+// Since 30 Nov 2026 (owner: "a clear distinction between My Day and My Tasks"): tasks assigned to
+// you, meetings, notes where a colleague asked you something, voice-overs. The clients' work — site
+// visits, calls due, campaign replies, approvals, messages — is My Day (myday.html), never here too.
 //
 // Nothing here is a new store. A visit is the lead's site-visit field, a call due is
 // lead.followUpAt, and "someone asked you for this" is an open @mention on a
@@ -26,6 +26,8 @@
   // something else, so nothing is counted differently depending on the toggle.
   var SPANS = [['day', 'Today'], ['week', 'This week'], ['month', 'This month']];
   var span = 'day';
+  // Which tile is on (My Tasks' row 1): 'all' | late | tasks | meetings | asks | vos. Tap again for all.
+  var tview = 'all';
   try { var saved = localStorage.getItem('pinTodaySpan'); if (saved === 'week' || saved === 'month') span = saved; } catch (e) { /* default */ }
   function endOfSpan() {
     var d = new Date(startOfToday());
@@ -246,29 +248,8 @@
     return String(x.title || x.seriesName || x.propertyCode || 'A property');
   }
 
-  function closedLead(l) {
-    var key = typeof stageKeyOfId === 'function' ? stageKeyOfId(l.stageId) : null;
-    return key === 'won' || key === 'lost';
-  }
-
   // ── What is on today ──
-
-  function visitsToday() {
-    var from = startOfToday(), to = endOfSpan();
-    return (leads || []).filter(function (l) {
-      var v = visitOf(l);
-      return v.at && v.at >= from && v.at <= to && v.status !== 'done' && v.status !== 'cancelled' && !closedLead(l);
-    }).map(function (l) {
-      var v = visitOf(l);
-      return { kind: 'visit', lead: l, at: v.at, property: v.property || '',
-        // Who is going and whether they have actually said yes. A visit with
-        // nobody on it, or one everybody has left unanswered, is the one to
-        // sort out before the morning goes.
-        agents: Array.isArray(l.siteVisitAgents) ? l.siteVisitAgents : [],
-        replies: Array.isArray(l.siteVisitReplies) ? l.siteVisitReplies : [],
-        byPhone: l.siteVisitMode === 'remote' };
-    }).sort(function (a, b) { return a.at - b.at; });
-  }
+  // (Site visits, calls due and campaign replies moved to My Day on 30 Nov 2026 — myday.html.)
 
   // A meeting is not a lead, so it comes from the calendar rather than from
   // the board — the same list the bell reads, fetched once for both. A site
@@ -276,59 +257,6 @@
   // carries the client and the seller a calendar entry does not.
   function meetingsToday() {
     return (typeof window.myMeetingsToday === 'function' ? window.myMeetingsToday(endOfSpan()) : []) || [];
-  }
-
-  // Anything due by the end of today, overdue included — a call you missed on
-  // Friday is part of today whether or not the calendar agrees.
-  function callsDue() {
-    var to = endOfSpan();
-    var booked = {};
-    visitsToday().forEach(function (v) { booked[v.lead.id] = 1; });
-    return (leads || []).filter(function (l) {
-      return l.followUpAt && l.followUpAt <= to && !closedLead(l) && !booked[l.id] && !replyOwnsFollowUp(l);
-    }).map(function (l) {
-      // Mine = I am the lead's agent or its secondary. Listed first and marked, so "Your day"
-      // starts with your own calls rather than the whole company's.
-      var me = String(typeof currentUserEmail === 'string' ? currentUserEmail : '').toLowerCase();
-      var mine = !!me && [l.assignedAgent, l.secondaryAgent].some(function (e) { return e && String(e).toLowerCase() === me; });
-      return { kind: 'call', lead: l, at: l.followUpAt, overdue: l.followUpAt < Date.now(), mine: mine };
-    }).sort(function (a, b) { return (b.mine - a.mine) || (a.at - b.at); });
-  }
-
-  // ── Answers to WhatsApp campaigns ──
-  // Every reply nobody has acted on since it came in (leadAttention.js decides "open", the same rule
-  // as the bell). Newest first: a "call me" from ten minutes ago is the warmest lead on the screen —
-  // but one who said "call me after 6" waits below the rest until six.
-  // Replies are all already in, so the span toggle does not change this list — only what is due does.
-  // Two lists from one rule (leadAttention.replyNeedsPerson): the replies that need a person, which
-  // are counted, and the ones only to know — an opt-out, "stop offers", "not this one" — listed
-  // under them and never counted. An "ok" / "thanks" is neither.
-  function campaignReplies(info) {
-    var A = window.leadAttention;
-    if (!A || !A.openCampaignReply || !A.replyNeedsPerson) return [];
-    var me = String(typeof currentUserEmail === 'string' ? currentUserEmail : '').toLowerCase();
-    var now = Date.now();
-    return (leads || []).map(function (l) {
-      var r = A.openCampaignReply(l);
-      if (!r || A.replyNeedsPerson(l) === !!info) return null;
-      var meta = A.campaignReplyMeta(r.action, { stageKey: stageKeyOfLead(l) });
-      if (meta.silent) return null;
-      var mine = !!me && [l.assignedAgent, l.secondaryAgent].some(function (e) { return e && String(e).toLowerCase() === me; });
-      return { kind: 'reply', lead: l, reply: r, meta: meta, at: r.at, callAt: A.replyCallAt ? A.replyCallAt(r, now) : null, mine: mine };
-    }).filter(Boolean).sort(function (a, b) { return (b.mine - a.mine) || (!!a.callAt - !!b.callAt) || (b.at - a.at); });
-  }
-  function stageKeyOfLead(l) {
-    var s = typeof stageById === 'function' ? stageById(l.stageId) : null;
-    return s && window.crmPipeline ? window.crmPipeline.stageKeyOf(s) : null;
-  }
-  // The follow-up a reply set ("Asked for a call — …") is that reply's row, not a second one under Calls due.
-  function replyOwnsFollowUp(l) {
-    var A = window.leadAttention;
-    return l.followUpBy === 'campaign' && !!(A && A.replyNeedsPerson && A.replyNeedsPerson(l));
-  }
-  // The section is only for an office that sends campaigns.
-  function campaignsInUse() {
-    return (leads || []).some(function (l) { return (Array.isArray(l.campaignLog) && l.campaignLog.length) || l.campaignReply; });
   }
 
   function askedOfMe() {
@@ -607,6 +535,12 @@
       try { localStorage.setItem('pinTodaySpan', span); } catch (e) { /* remembered only for this visit */ }
       window.renderTodayView();
     },
+    setView: function (k) {
+      tview = (k === tview || k === 'all') ? 'all' : k;
+      window.renderTodayView();
+      var b = document.querySelector('#todayView .td-tile[onclick*="\'' + tview + '\'"]');
+      if (b && tview !== 'all') b.focus({ preventScroll: true });
+    },
     setSort: function (key, how) {
       if (how === 'default') delete sorts[key]; else sorts[key] = how;
       try { localStorage.setItem('pinTodaySort', JSON.stringify(sorts)); } catch (e) { /* remembered only for this visit */ }
@@ -646,63 +580,71 @@
       });
     }
 
-    var visits = visitsToday();
+    // MY TASKS (owner, 30 Nov 2026: "a clear distinction between My Day and My Tasks"). This page is
+    // the work the TEAM gave you: tasks, meetings, notes that ask you something, voice-overs. Site
+    // visits, calls due and campaign replies are clients' work and live on My Day (myday.html) only,
+    // so nothing is listed in two places. The span (Today / This week / This month) still widens
+    // every list; the tiles show only their own, as on My Day and Meta Ads Leads.
     var meetings = meetingsToday().map(function (m) { return { kind: 'meeting', meeting: m, at: m.at, lead: null }; });
-    var calls = callsDue();
     var asks = askedOfMe();
-    var replies = campaignsInUse() ? campaignReplies(false) : null;
-    var repliesKnown = replies ? campaignReplies(true) : [];
     // Tasks assigned to you (crm-assets/tasks.js): late ones, the ones due in this span, undated ones.
     var mytasks = window.PinTasks ? window.PinTasks.todayItems(endOfSpan()) : [];
-    var lateTasks = mytasks.filter(function (t) { return t.overdue; }).length;
+    var lateTasks = mytasks.filter(function (t) { return t.overdue; });
+    var undated = mytasks.filter(function (t) { return !t.task.due; }).length;
     if (window.crmFirebase && window.crmFirebase.watchTrackTasks) window.crmFirebase.watchTrackTasks();
     var vos = voiceOvers();
-    var total = visits.length + meetings.length + calls.length + asks.length + mytasks.length + (voIsMe() ? vos.length : 0) + (replies ? replies.length : 0);
-
+    var showVos = vos.length || voIsMe();
+    var meetWait = meetings.filter(function (m) { return m.meeting.mine === 'needsAction'; }).length;
+    if (!showVos && tview === 'vos') tview = 'all';
+    var total = meetings.length + asks.length + mytasks.length + (voIsMe() ? vos.length : 0);
     var me = person(currentUserEmail);
-    var late = calls.filter(function (c) { return c.overdue; }).length;
 
-    // The subtitle is the day in one sentence. "You are clear" is worth saying
-    // plainly; so is "two of these are already late".
     var summary;
-    if (!total) summary = span === 'day' ? 'Nothing booked and nothing owed. A good day to work the board.' : 'Nothing booked and nothing owed ' + spanWord() + '.';
+    if (!total) summary = 'Nothing from the team ' + spanWord() + '.';
     else {
       var bits = [];
-      if (visits.length) bits.push(visits.length + (visits.length === 1 ? ' visit' : ' visits'));
+      if (mytasks.length) bits.push(mytasks.length + (mytasks.length === 1 ? ' task' : ' tasks') + (lateTasks.length ? ' (' + lateTasks.length + ' late)' : ''));
       if (meetings.length) bits.push(meetings.length + (meetings.length === 1 ? ' meeting' : ' meetings'));
-      if (calls.length) bits.push(calls.length + (calls.length === 1 ? ' call' : ' calls') + (late ? ' (' + late + ' late)' : ''));
-      if (replies && replies.length) bits.push(replies.length + (replies.length === 1 ? ' campaign reply' : ' campaign replies'));
-      if (mytasks.length) bits.push(mytasks.length + (mytasks.length === 1 ? ' task' : ' tasks') + (lateTasks ? ' (' + lateTasks + ' late)' : ''));
       if (asks.length) bits.push(asks.length + (asks.length === 1 ? ' thing asked of you' : ' things asked of you'));
       if (vos.length && voIsMe()) bits.push(vos.length + (vos.length === 1 ? ' voice-over' : ' voice-overs') + ' to make');
       summary = bits.join(' · ');
     }
+    function tile(key, n, label, sub, cls) {
+      return '<button type="button" class="td-tile' + (cls ? ' ' + cls : '') + '" aria-pressed="' + (tview === key) + '" onclick="PinToday.setView(\'' + key + '\')">'
+        + '<b>' + n + '</b><span class="td-tile-l">' + esc(label) + '</span><small>' + esc(sub) + '</small></button>';
+    }
+    var tiles = tile('late', lateTasks.length, 'Late', lateTasks.length ? 'tasks past their date' : 'nothing late', lateTasks.length ? 'hot' : '')
+      + tile('tasks', mytasks.length, 'Tasks', (mytasks.length - lateTasks.length - undated) + ' due ' + spanWord() + (undated ? ' · ' + undated + ' no date' : ''))
+      + tile('meetings', meetings.length, 'Meetings', meetWait ? meetWait + ' to answer' : meetings.length ? 'all answered' : 'none ' + spanWord(), meetWait ? 'warn' : '')
+      + tile('asks', asks.length, 'Asked of me', asks.length ? '@-mentions in notes' : 'nobody waiting', asks.length ? 'warn' : '')
+      + (showVos ? tile('vos', vos.length, 'Voice-overs', vos.length ? 'to make' : 'none asked') : '')
+      // The bridge to My Day: the clients' work, listed there.
+      + '<a class="td-tile day" href="myday.html"><b>→</b><span class="td-tile-l">My Day</span><small>calls, visits, approvals</small></a>';
+    var show = function (k) { return tview === 'all' || tview === k || (k === 'tasks' && tview === 'late'); };
 
     host.innerHTML =
       '<div class="td-wrap">'
       + '<header class="td-head">'
       + '<div class="td-eyebrow">' + esc(dayName(Date.now())) + '</div>'
-      + '<h1 class="td-title">' + (me ? 'Your day, ' + esc(me) : 'Your day') + '</h1>'
-      + '<p class="td-sub">' + esc(summary) + '</p>'
+      + '<h1 class="td-title">My Tasks</h1>'
+      + '<p class="td-sub">' + (me ? esc(me) + ', the work the team gave you. ' : 'The work the team gave you. ') + esc(summary) + '</p>'
+      + '</header>'
+      + '<div class="td-tiles" role="group" aria-label="Your work from the team">' + tiles + '</div>'
+      + '<div class="td-row2">'
       + '<div class="td-spans" role="group" aria-label="How far ahead to look">' + SPANS.map(function (o) {
           return '<button type="button" class="td-span' + (span === o[0] ? ' on' : '') + '" aria-pressed="' + (span === o[0]) + '"'
             + ' onclick="PinToday.setSpan(\'' + o[0] + '\')">' + o[1] + '</button>';
         }).join('') + '</div>'
-      + '</header>'
-      + sectionHtml('visits', 'Site visits', 'Booked ' + spanWord() + '. Open one for both numbers before you leave.',
-        visits, 'No visits booked ' + spanWord() + '.')
-      + sectionHtml('meetings', 'Meetings', 'With the team. Open one to answer it or to join the call.',
-        meetings, 'No meetings ' + spanWord() + '.')
-      + sectionHtml('calls', 'Calls due', 'Follow-ups due ' + (span === 'day' ? 'by the end of today' : 'by the end of ' + spanWord().replace('this ', 'the ')) + ', including any you missed.',
-        calls, 'Nothing due ' + spanWord() + '.')
-      + (replies ? sectionHtml('replies', 'Replied to campaigns', 'Answers to a WhatsApp campaign that nobody has acted on yet. Call or log it and it leaves this list.',
-        replies, 'No replies waiting.', repliesKnown) : '')
-      + sectionHtml('tasks', 'Tasks for you', 'Assigned to you on the Tasks page: the late ones, the ones due ' + spanWord() + ', and any with no date. Change the status right here.',
-        mytasks, 'No task assigned to you is due ' + spanWord() + '.')
-      + sectionHtml('asks', 'Asked of you', 'Where a colleague put your name in a note on a lead.',
-        asks, 'Nobody is waiting on you.')
+      + (tview !== 'all' ? '<button type="button" class="td-clear" onclick="PinToday.setView(\'all\')">Clear filter</button>' : '')
+      + '</div>'
+      + (show('tasks') ? sectionHtml('tasks', tview === 'late' ? 'Late tasks' : 'Tasks for you', 'Assigned to you on Team tasks: the late ones, the ones due ' + spanWord() + ', and any with no date. Change the status right here.',
+        tview === 'late' ? lateTasks : mytasks, tview === 'late' ? 'No task is late.' : 'No task assigned to you is due ' + spanWord() + '.') : '')
+      + (show('meetings') ? sectionHtml('meetings', 'Meetings', 'With the team. Open one to answer it or to join the call.',
+        meetings, 'No meetings ' + spanWord() + '.') : '')
+      + (show('asks') ? sectionHtml('asks', 'Asked of you', 'Where a colleague put your name in a note on a lead.',
+        asks, 'Nobody is waiting on you.') : '')
       // Shoot & Media: shown to the voice-over person always, to everyone else while there are some.
-      + (vos.length || voIsMe() ? sectionHtml('vos', 'Voice-overs to make', 'Asked for by the editor once the rough cut is ready'
+      + (showVos && show('vos') ? sectionHtml('vos', 'Voice-overs to make', 'Asked for by the editor once the rough cut is ready'
           + (vo.by ? ' — ' + vo.by + '\u2019s to make' : '') + '. Oldest ask first.', vos, 'No voice-over asked for.') : '')
       + '</div>';
   };

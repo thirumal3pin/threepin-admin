@@ -1402,6 +1402,7 @@ async function useTailorTalkValue(id, field){
   }
   addHistory(l, 'field', `${escapeHtml(label)} changed from <b>${escapeHtml(l[field]||'—')}</b> to <b>${escapeHtml(value)}</b> — TailorTalk keeps it up to date again`);
   l[field] = value;
+  l.fieldAt = { ...(l.fieldAt||{}), [field]: Date.now() };
   l.ttHold = { ...(l.ttHold||{}), [field]: false };
   l.updatedAt = Date.now();
   l.updatedBy = currentUserEmail || l.updatedBy || null;
@@ -4532,9 +4533,14 @@ function toggleCampaignLog(id){
 }
 // The campaign, on the Campaigns screen — its delivery, its replies, everyone else it went to.
 function openCampaignFromLead(id){
+  const go = () => {
+    toggleView('cmp-history');
+    if(window.PinCampaigns && typeof window.PinCampaigns.openCampaign === 'function') window.PinCampaigns.openCampaign(id);
+  };
   closeDetail();
-  toggleView('cmp-history');
-  if(window.PinCampaigns && typeof window.PinCampaigns.openCampaign === 'function') window.PinCampaigns.openCampaign(id);
+  // Closing the lead steps back in history. Switch only once that step has landed, or the Campaigns
+  // screen reads it as the person pressing Back and returns to the list (seen 30 Nov 2026).
+  if(window.AppNav && typeof window.AppNav.afterBack === 'function') window.AppNav.afterBack(go); else go();
 }
 // The server keeps the lead and the campaign settings' opt-out lists in step, and notes it in the
 // lead's history (op 'optout', scope 'all' | 'marketing').
@@ -5012,6 +5018,11 @@ function applyLeadForm(l, form, now){
   const oldStageId = l.stageId;
   const stageChanged = oldStageId !== form.stageId;
 
+  // When each requirement field was last edited (matching: the latest of a field, a brief note and
+  // the AI's read of the chat wins — shared-assets/match-engine.js leadTexts).
+  const fieldNow = {};
+  ['enquiryType', 'propertyInterest', 'budget'].forEach(f => { if((l[f]||'') !== (form[f]||'')) fieldNow[f] = now; });
+  if(Object.keys(fieldNow).length) l.fieldAt = { ...(l.fieldAt||{}), ...fieldNow };
   l.channel=form.channel; l.stageId=form.stageId; l.name=form.name; l.phone=form.phone;
   l.email=form.email; l.enquiryType=form.enquiryType; l.propertyInterest=form.propertyInterest;
   l.budget=form.budget; l.detailsSent=form.detailsSent;

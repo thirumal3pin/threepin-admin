@@ -100,12 +100,12 @@ try {
     await wait(6500);
     await page.evaluate(() => closeDetail());
     await wait(1500);
-    // Daily task list: the Call link on a row belongs to that row's lead (no lead open).
+    // My Tasks (was Daily task): its screen carries its name. (The calls list moved to My Day — below.)
     await page.goto(S.BASE + '/crm.html?nav=today');
     await ready(page);
     await wait(3000);
     await page.evaluate(() => { document.querySelectorAll('details.td-row').forEach(d => { d.open = true; }); });
-    const telLead = await page.evaluate(() => { const a = document.querySelector('a.td-tel'); if (!a) return null; a.click(); const r = window.__pinActivityResolvers.map(f => f(a)).find(Boolean); return r && r.fi; });
+    let telLead = null;
     await wait(500);
     await flush(page);
     ev = await evOf('u_rameez');
@@ -114,19 +114,22 @@ try {
     ok('CRM-03', 'Call tap in the lead → a call on that lead, and the tap', has(ev, e => e.k === 'e' && e.a === 'call' && e.fi === 'lead_r1') && has(ev, e => e.k === 'c' && e.x === 'tel'), ev.filter(e => e.k !== 's'));
     ok('CRM-04', 'A note → "note" with the lead’s name', has(ev, e => e.k === 'e' && e.a === 'note' && e.fn === 'Priya Venkatesh'));
     ok('CRM-05', 'A stage move → "h:stage"', has(ev, e => e.k === 'e' && e.a === 'h:stage' && e.fi === 'lead_r1'));
-    ok('CRM-06', 'Call link on the Daily task list → a call on THAT row’s lead', telLead && has(ev, e => e.k === 'e' && e.a === 'call' && e.fi === telLead), { telLead, calls: ev.filter(e => e.a === 'call') });
     ok('TA-03', 'Typed text is never stored in taps', !JSON.stringify(ev.filter(e => e.k === 'c')).includes('SECRET-TYPED'));
     ok('TA-04', 'Phone numbers never appear in a tap’s name', !ev.filter(e => e.k === 'c').some(e => /\d{7,}/.test(String(e.l).replace(/\s/g, ''))), ev.filter(e => e.k === 'c').map(e => e.l));
     ok('TA-05', 'Each page open is recorded with the device', has(ev, e => e.k === 'p' && e.p === 'crm' && e.d === 'phone'));
-    ok('TA-06', 'Screens carry their names (CRM · Daily task)', has(ev, e => e.k === 's' && /Daily task/.test(e.vl || '')), [...new Set(ev.filter(e => e.k === 's').map(e => e.vl))]);
+    ok('TA-06', 'Screens carry their names (CRM · My Tasks)', has(ev, e => e.k === 's' && /My Tasks/.test(e.vl || '')), [...new Set(ev.filter(e => e.k === 's').map(e => e.vl))]);
     // My Day: tabs are named; a select pick carries its value.
     await page.goto(S.BASE + '/myday.html');
     await ready(page);
     await wait(2000);
+    // My Day's Calls list: the Call link on a row belongs to that row's lead (no lead open).
+    telLead = await page.evaluate(() => { const a = document.querySelector('#sections [data-lead] a.callbtn[href^="tel:"]'); if (!a) return null; a.click(); const r = window.__pinActivityResolvers.map(f => f(a)).find(Boolean); return r && r.fi; });
+    await wait(500);
     await page.evaluate(() => { const b = document.querySelector('#tabs [data-tab="history"]'); if (b) b.click(); });
     await keepActive(page, 2500);
     await flush(page);
     ev = await evOf('u_rameez');
+    ok('CRM-06', 'Call link on My Day’s list → a call on THAT row’s lead', telLead && has(ev, e => e.k === 'e' && e.a === 'call' && e.fi === telLead), { telLead, calls: ev.filter(e => e.a === 'call') });
     ok('MD-01', 'My Day’s History tab is its own screen', has(ev, e => e.k === 's' && /myday\/history/.test(e.v || '')), [...new Set(ev.filter(e => e.k === 's').map(e => e.v))]);
     if (page.__errors.length) ok('TA-99', 'No page errors (agent)', false, page.__errors);
     await ctx.close();
@@ -306,7 +309,7 @@ try {
     ok('REP-01', 'The board lists the whole team', rows === 5, rows);
     const b = await res(await activityAct(fake('thirumal'), { action: 'board', day }));
     const rz = b.body.people.find(p => p.uid === 'u_rameez'), sw = b.body.people.find(p => p.uid === 'u_swami');
-    ok('REP-02', 'Rameez: touches = call + note + stage (+ Daily task call)', rz && rz.R.touches >= 3 && rz.R.k.calls >= 2 && rz.R.k.notes >= 1 && rz.R.k.stages >= 1, rz && rz.R.k);
+    ok('REP-02', 'Rameez: touches = call + note + stage (+ My Day call)', rz && rz.R.touches >= 3 && rz.R.k.calls >= 2 && rz.R.k.notes >= 1 && rz.R.k.stages >= 1, rz && rz.R.k);
     ok('REP-03', 'Calls followed by a note are counted', rz && rz.R.callsNoted >= 1, rz && [rz.R.callsOnLeads, rz.R.callsNoted]);
     ok('REP-04', 'Follow-ups are judged on the 9 am list', rz && rz.R.due && rz.R.due.snapshot === true, rz && rz.R.due);
     const swEv = await evOf('u_swami');

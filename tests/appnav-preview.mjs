@@ -189,7 +189,8 @@ const clickItem = (page, name) => page.evaluate(n => {
 // Daily task and Team calendar are the pair at the top: one is my day, the
 // other is everyone's. Neither is buried inside a console, because both are
 // things people open first thing rather than navigate to.
-const SECTIONS = ['Daily task', 'Tasks', 'Team calendar', 'Properties', 'CRM', 'Finance', 'Shoot & Media', 'Create brochure'];
+// (30 Nov 2026: the list as it is — My Day leads, "Daily task" is now My Tasks and "Tasks" Team tasks.)
+const SECTIONS = ['My Day', 'Messages', 'My Tasks', 'Team tasks', 'Team calendar', 'Attendance', 'Properties', 'Match', 'CRM', 'WhatsApp Campaigns', 'Meta Ads Leads', 'Finance', 'Shoot & Media', 'Create brochure'];
 
 // ═══════ CRM ═══════
 console.log('\nCRM — desktop');
@@ -252,11 +253,11 @@ console.log('\nCRM — desktop');
   const shown = await page.evaluate(() => document.getElementById('followupsView').style.display !== 'none');
   ok('…and the follow-ups pane is the one on screen', shown);
 
-  // ── Daily task ──
-  await clickSection(page, 'Daily task');
+  // ── My Tasks (was Daily task) ──
+  await clickSection(page, 'My Tasks');
   await page.waitForTimeout(300);
   s = await railState(page);
-  ok('Daily task has no sub-pages, so it goes straight there', s.current === 'Daily task', String(s.current));
+  ok('My Tasks has no sub-pages, so it goes straight there', s.current === 'My Tasks', String(s.current));
   const today = await page.evaluate(() => {
     const v = document.getElementById('todayView');
     return {
@@ -267,25 +268,13 @@ console.log('\nCRM — desktop');
       rows: [...v.querySelectorAll('.td-row summary')].map(x => x.textContent.replace(/\s+/g, ' ').trim()),
     };
   });
-  ok('The day opens on the person signed in', today.shown && /Your day, Agent A/.test(today.title), today.title);
-  ok('…summarised in one line', /1 visit/.test(today.sub) && /call/.test(today.sub), today.sub);
-  // Five now: meetings joined the day, because a meeting is a thing you have
-  // to be at, and so did the tasks assigned to you on the Tasks page.
-  ok('…in five sections',
-    JSON.stringify(today.sections) === JSON.stringify(['Site visits', 'Meetings', 'Calls due', 'Tasks for you', 'Asked of you']),
+  ok('My Tasks opens for the person signed in', today.shown && today.title === 'My Tasks' && /Agent A/.test(today.sub), today.title + ' | ' + today.sub);
+  // Site visits and calls are on My Day now: only the team's work is here.
+  ok('…in three sections, none of them clients\' work',
+    JSON.stringify(today.sections) === JSON.stringify(['Tasks for you', 'Meetings', 'Asked of you']),
     JSON.stringify(today.sections));
-  ok('Today\'s site visit is listed with its property and time', today.rows.some(r => /15:00|3:00 PM/.test(r) && /TNAG003/.test(r)), JSON.stringify(today.rows[0]));
+  ok('…no site visit here (TNAG003 is on My Day)', !today.rows.some(r => /TNAG003/.test(r)), JSON.stringify(today.rows));
   ok('…and the brochure a colleague asked for', today.rows.some(r => /Complete the brochure of I Block 3 BHK/.test(r)), JSON.stringify(today.rows));
-
-  // The row opens to what you need on the way out.
-  const opened = await page.evaluate(() => {
-    const r = [...document.querySelectorAll('#todayView .td-row')].find(x => /TNAG003/.test(x.textContent));
-    r.open = true;
-    return [...r.querySelectorAll('.td-f')].map(f => f.querySelector('dt').textContent + ': ' + f.querySelector('dd').textContent.replace(/\s+/g, ' ').trim());
-  });
-  ok('A visit opens to the client number', opened.some(x => /^Client: Rajesh Kumar 98400 12345/.test(x)), JSON.stringify(opened));
-  ok('…and the property owner, found from the owner listing on the same property', opened.some(x => /^Property owner: Mrs Lakshmi 98400 44444/.test(x)), JSON.stringify(opened));
-  ok('…and the note explaining it', opened.some(x => /^Notes:/.test(x)), JSON.stringify(opened));
 
   const ask = await page.evaluate(() => {
     const sec = [...document.querySelectorAll('#todayView .td-sec')]
@@ -297,7 +286,7 @@ console.log('\nCRM — desktop');
   ok('A task opens to who asked, when it is due and the note',
     ask.some(x => /^Asked by: Admin/.test(x)) && ask.some(x => /^Due: /.test(x)) && ask.some(x => /^Notes: Complete the brochure/.test(x)),
     JSON.stringify(ask));
-  await page.screenshot({ path: join(OUT, 'crm-03-daily-task.png'), fullPage: true });
+  await page.screenshot({ path: join(OUT, 'crm-03-my-tasks.png'), fullPage: true });
 
   // ── Narrowed ──
   await page.evaluate(() => window.AppNav.toggle());
