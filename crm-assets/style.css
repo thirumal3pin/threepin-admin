@@ -1284,6 +1284,16 @@ body.dp-resizing{cursor:col-resize;user-select:none;}
 .dp-act.conv[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg);}
 .dp-title{font-size:29px;font-weight:700;margin-bottom:6px;letter-spacing:-.03em;}
 .dp-sub{font-size:13px;color:var(--ink3);margin-bottom:18px;}
+/* The lead's number under the name: tap to call, or copy. */
+.dp-phone{display:flex;align-items:center;gap:6px;margin:-2px auto 6px;}   /* auto: in the reading column (.dp-body > *) */
+.dp-phone[hidden]{display:none;}
+.dp-phone-num{font-size:17px;font-weight:600;color:var(--ink);text-decoration:none;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:8px;padding:4px 0;}
+.dp-phone-num i{font-size:13px;color:var(--ink3);}
+.dp-phone-num:hover{text-decoration:underline;text-underline-offset:3px;}
+.dp-phone-copy{border:0;background:transparent;color:var(--ink3);width:32px;height:32px;border-radius:8px;cursor:pointer;display:inline-grid;place-items:center;}
+.dp-phone-copy:hover{background:var(--bg2);color:var(--ink);}
+.dp-phone-copy:focus-visible,.dp-phone-num:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:6px;}
+@media (pointer:coarse){.dp-phone-copy{width:44px;height:44px;}.dp-phone-num{min-height:44px;}}
 .dp-stage-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:22px;}
 .dp-agents{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;margin:-10px auto 22px;}   /* auto: in the reading column with everything else (.dp-body > *) */
 .dp-agent{display:flex;align-items:center;gap:8px;}

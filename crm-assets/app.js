@@ -119,6 +119,7 @@ window.applyLeadsSnapshot = function(list, fromServer, info){
       // teammate) shows at once — and the note's follow-up fields follow it unless the agent is
       // editing them.
       document.getElementById('dpName').textContent = l.name;
+      renderDetailPhone(l);
       renderDetailInfo(l);
       renderFollowUpSpotlight(l);
       renderCampaignSection(l);
@@ -5384,6 +5385,26 @@ function stashNoteDraft(){
   if(!inp || !currentDetailId) return;
   if(inp.value.trim()) noteDrafts.set(currentDetailId, inp.value); else noteDrafts.delete(currentDetailId);
 }
+// The lead's number under the name: tap to call (on a phone), or copy it.
+function prettyPhone(raw){
+  const s = String(raw || '').trim(), d = s.replace(/\D/g, '');
+  if(d.length === 10) return '+91 ' + d.slice(0, 5) + ' ' + d.slice(5);
+  if(d.length === 12 && d.startsWith('91')) return '+91 ' + d.slice(2, 7) + ' ' + d.slice(7);
+  return s;
+}
+function renderDetailPhone(l){
+  const box = document.getElementById('dpPhone');
+  if(!box) return;
+  const tel = String(l.phone || '').replace(/[^\d+]/g, '');
+  box.hidden = !tel;
+  if(!tel){ box.innerHTML = ''; return; }
+  box.innerHTML = `<a class="dp-phone-num" href="tel:${escapeHtml(tel)}" aria-label="Call ${escapeHtml(prettyPhone(l.phone))}"><i class="fa-solid fa-phone" aria-hidden="true"></i> ${escapeHtml(prettyPhone(l.phone))}</a>`
+    + `<button type="button" class="dp-phone-copy" aria-label="Copy the number" title="Copy the number"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>`;
+  box.querySelector('.dp-phone-copy').onclick = () => {
+    const done = () => showToast('Number copied');
+    if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(prettyPhone(l.phone)).then(done, () => showToast('Could not copy — select the number instead'));
+  };
+}
 function openDetail(id){
   setTimeout(() => markReadOnlyLead(leads.find(x => x.id === id)), 0);
   const l = leads.find(x=>x.id===id);
@@ -5400,6 +5421,7 @@ function openDetail(id){
   refreshVisitReplies(id);
   healLeadRow(l);
   document.getElementById('dpName').textContent = l.name;
+  renderDetailPhone(l);
   const sub =
     l.source==='meta' ? 'Lead via Meta (Facebook/Instagram) Ads'
     : l.source==='tailortalk' ? `Lead via TailorTalk${l.tt && l.tt.leadSource ? ' · '+ttSourceLabel(l.tt.leadSource) : ''}`
