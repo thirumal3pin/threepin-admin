@@ -144,6 +144,28 @@ try {
   ok('An admin viewing Rameez’s day: no Messages or My Tasks tile', await sw.page.evaluate(() => !document.querySelector('#stats [data-view="messages"]') && !document.querySelector('#stats a.tile.team')));
   ok('…but his calls count the same (4)', (await sw.page.$eval('#stats [data-view="calls"] b', b => b.textContent)) === '4');
 
+  // ── Meta ad leads in My Day's counts (api/_meta-leads.js my-day; answered here by a stand-in) ──
+  const ad = await S.as('rameez', { viewport: { width: 390, height: 844 } });
+  await ad.ctx.route('**/api/meta-leads', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, at: Date.now(), items: [
+    { a: 'rameez@threepin.in', k: 'p:919811100001', n: 'Ad Overdue', ph: '+91 98111 00001', pk: '919811100001', c: 'KDBMC001', kind: 'due', st: 'overdue', at: Date.now() - 26 * 3600000 },
+    { a: 'rameez@threepin.in', k: 'p:919811100002', n: 'Ad Never Called', ph: '+91 98111 00002', pk: '919811100002', c: 'SHR0001', kind: 'new', at: Date.now() - 30 * 3600000, late: true },
+    // Already Priya, his CRM lead (same number): her CRM row, not a second one.
+    { a: 'rameez@threepin.in', k: 'p:919500000001', n: 'Priya V (ad)', ph: '9500000001', pk: '919500000001', c: 'KDBMC001', kind: 'due', st: 'today', at: Date.now() },
+  ] }) }));
+  await ad.page.goto(S.BASE + '/myday.html');
+  await ad.page.waitForSelector('#stats .tile[data-view="calls"]');
+  await S.until(() => ad.page.evaluate(() => !/–/.test(document.querySelector('#stats').textContent) && /Ad Overdue/.test(document.body.textContent)), 30000);
+  const adN = k => ad.page.$eval(`#stats [data-view="${k}"] b`, b => b.textContent.trim());
+  ok('Ad leads: a due ad follow-up is counted in Calls due (4 + 1)', (await adN('calls')) === '5', await adN('calls'));
+  ok('…a never-contacted ad lead in New leads to contact (3 + 1)', (await adN('new')) === '4', await adN('new'));
+  ok('…its row says Meta ad lead and the property, with a Call button, and opens the Meta Ads page', await ad.page.evaluate(() => {
+    const row = [...document.querySelectorAll('#s-follow .item')].find(i => /Ad Overdue/.test(i.textContent));
+    return !!row && /Meta ad lead · KDBMC001/.test(row.textContent) && row.querySelector('a.bd').getAttribute('href') === '/ads' && !!row.querySelector('a[href^="tel:"]');
+  }));
+  ok('…someone who is already one of his CRM leads is not listed twice', !/Priya V \(ad\)/.test(await ad.page.textContent('#sections')));
+  ok('…the late one counts in “Not contacted 1 day+”', /Not contacted 1 day\+ 2/.test(await ad.page.textContent('#chips')), await ad.page.textContent('#chips'));
+  await ad.page.screenshot({ path: join(OUT, 'myday-rows-phone-ads.png') });
+  for (const e of ad.page.__errors) errors.push(e);
   for (const p of [page, dk.page, sw.page]) for (const e of p.__errors) errors.push(e);
   if (page.__errors.length + dk.page.__errors.length + sw.page.__errors.length) console.log('    page errors:', [...page.__errors, ...dk.page.__errors, ...sw.page.__errors]);
 } catch (e) {

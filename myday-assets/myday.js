@@ -8,7 +8,7 @@
 // What it reads, all allowed by firestore.rules: access requests where the person is an approver or
 // the asker, visit alerts addressed to them, their leads (three queries, as the CRM's agent mode),
 // and, for an agent, their own copy of the properties.
-import { $, esc, lc, api, db, isShutdown, whenSignedIn, watchMyView, directory, nameOf, when, ago, untilWords, toast, decideSheet, busy, approvalDefaults, codeLine } from '../shared-assets/agent-client.js';
+import { $, esc, lc, api, db, auth, isShutdown, whenSignedIn, watchMyView, directory, nameOf, when, ago, untilWords, toast, decideSheet, busy, approvalDefaults, codeLine } from '../shared-assets/agent-client.js';
 import { collection, query, where, onSnapshot, orderBy, limit } from "../shared-assets/fs-metered.js";
 import { leadViews } from '../shared-assets/lead-views-client.js';
 import { canWorkLead, codeKey } from '../shared-assets/agent-access.js';
@@ -100,7 +100,8 @@ function setSubject(email) {
 function watchAll() {
   unsubs.forEach(u => { try { u(); } catch (e) { /* gone */ } });
   unsubs = [];
-  Object.assign(S, { asked: new Map(), approve: new Map(), pendingAll: new Map(), leads: new Map(), alerts: [], props: [], subs: [], subsAll: [], grants: [], names: new Map(), matches: [], listings: null, queue: null, threads: [], tasks: [], loaded: {} });
+  Object.assign(S, { asked: new Map(), approve: new Map(), pendingAll: new Map(), leads: new Map(), alerts: [], props: [], subs: [], subsAll: [], grants: [], names: new Map(), matches: [], listings: null, queue: null, threads: [], tasks: [], ads: [], loaded: {} });
+  if (subject === me.email) loadAds();
   // "New since my last visit": what arrived after the last time they LEFT this page (marked on the
   // way out, so a reload or a switch of person does not hide what they have not looked at yet).
   try { seenBefore = Number(localStorage.getItem(SEEN_KEY()) || 0); } catch (e) { seenBefore = 0; }
@@ -176,8 +177,22 @@ function watchAll() {
 // minute — a few reads each).
 function loadQueue() { S.queueAt = Date.now(); api('listing-queue').then(j => { S.queue = j.listings || []; render(); }).catch(() => { S.queue = S.queue || []; }); }
 function loadMine() { S.mineAt = Date.now(); api('listings').then(j => { S.listings = j.listings || []; S.stages = j.stages || []; render(); }).catch(() => { S.listings = S.listings || []; }); }
+// My Meta ad leads that are due or not yet contacted (api/_meta-leads.js my-day: the sheets are read
+// at most every 10 minutes for the whole office; this costs one database read). No access to Meta
+// Ads Leads, or the sheets unreadable: none are counted.
+async function loadAds() {
+  S.adsAt = Date.now();
+  try {
+    const tok = await auth.currentUser.getIdToken();
+    const r = await fetch('/api/meta-leads', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ action: 'my-day' }) });
+    const j = await r.json().catch(() => ({}));
+    S.ads = j && j.ok && Array.isArray(j.items) ? j.items : [];
+  } catch (e) { S.ads = []; }
+  render();
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || subject !== me.email) return;
+  if (Date.now() - (S.adsAt || 0) > 10 * 60000) loadAds();
   if (isAdmin && Date.now() - (S.queueAt || 0) > 60000) loadQueue();
   if (isAgent && Date.now() - (S.mineAt || 0) > 60000) loadMine();
 });
@@ -377,6 +392,15 @@ function render() {
   // Calls due: only leads the person works (not ones they can merely read). Overdue as the CRM counts
   // it: past its time, not past midnight. The follow-up a campaign reply set is that reply's row.
   const follow = workable.filter(l => l.followUpAt && l.followUpAt <= eod && !closed(l) && !visitIds.has(l.id) && !(l.followUpBy === 'campaign' && replyIds.has(l.id))).sort((a, b) => a.followUpAt - b.followUpAt);
+  // Meta ad leads waiting on me (the ad sheets, worked out on the server — api/_meta-leads.js my-day):
+  // a follow-up due today or overdue is a call, one nobody has contacted is a new lead. Someone who is
+  // already one of my CRM leads is that lead's row, not a second one (matched by phone).
+  const myPhones = new Set(workable.map(l => String(l.phone || '').replace(/\D/g, '').slice(-10)).filter(x => x.length === 10));
+  const ads = (subject === me.email ? S.ads || [] : []).filter(x => !myPhones.has(String(x.pk || x.ph || '').replace(/\D/g, '').slice(-10)));
+  const adLead = x => ({ id: 'ad:' + x.k, _ad: true, name: x.n || 'Meta ad lead', phone: x.ph });
+  const adWhat = x => 'Meta ad lead' + (x.c ? ' · ' + x.c : '');
+  ads.filter(x => x.kind === 'due').forEach(x => follow.push({ ...adLead(x), followUpAt: x.at || (x.st === 'overdue' ? sod - 1 : eod - 1), followUpNote: adWhat(x) }));
+  follow.sort((a, b) => a.followUpAt - b.followUpAt);
   const overdue = follow.filter(l => l.followUpAt < now).length;
   // New leads to contact: still in New, nobody on the team has done anything with them yet (the
   // dashboard's rule — an assignment or the bot moving them does not count as a call), and in the
@@ -384,7 +408,9 @@ function render() {
   const callIds = new Set(follow.map(l => l.id));
   const untouched = l => l.lastActionType ? l.lastActionType === 'created' : (l.updatedAt || 0) <= (l.createdAt || 0);
   const newLeads = workable.filter(l => /^new$/i.test(String(l.stageId || '')) && untouched(l) && (l.createdAt || 0) >= now - 7 * DAY
-    && !callIds.has(l.id) && !visitIds.has(l.id) && !replyIds.has(l.id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    && !callIds.has(l.id) && !visitIds.has(l.id) && !replyIds.has(l.id));
+  ads.filter(x => x.kind === 'new').forEach(x => newLeads.push({ ...adLead(x), createdAt: x.at || now, propertyInterest: adWhat(x) }));
+  newLeads.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const stale = newLeads.filter(l => (l.createdAt || 0) < now - DAY).length;
   const codes = new Set(S.props.flatMap(p => [codeKey(p.code), codeKey(p.id)]).filter(Boolean));
   // Every enquiry on my properties — including ones the default agent holds (read-only to me).
@@ -462,7 +488,8 @@ function render() {
 
   // ── The list below: one block per kind of work, most urgent first. A tile or chip shows only its own. ──
   const B = [];   // [id, views that show it (besides 'all'), html]
-  const leadRow = (l, ic, icon, line, call) => `<div class="item" data-lead="${esc(l.id)}" data-lead-name="${esc(l.name || '')}"><div class="ic ${ic}"><i class="${icon}" aria-hidden="true"></i></div><a class="bd" href="${leadLink(l.id)}"><b>${esc(l.name || 'Lead')}</b><small>${line}</small></a>${call && l.phone ? `<a class="btn sm callbtn" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g, ''))}" aria-label="Call ${esc(l.name || 'the lead')}"><i class="fa-solid fa-phone" aria-hidden="true"></i> Call</a>` : ''}</div>`;
+  // A Meta ad lead's row opens the Meta Ads page (it lives in the ad sheet, not the CRM).
+  const leadRow = (l, ic, icon, line, call) => `<div class="item"${l._ad ? ' data-ad="1"' : ` data-lead="${esc(l.id)}" data-lead-name="${esc(l.name || '')}"`}><div class="ic ${ic}"><i class="${l._ad ? 'fa-brands fa-meta' : icon}" aria-hidden="true"></i></div><a class="bd" href="${l._ad ? '/ads' : leadLink(l.id)}"><b>${esc(l.name || 'Lead')}</b><small>${line}</small></a>${call && l.phone ? `<a class="btn sm callbtn" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g, ''))}" aria-label="Call ${esc(l.name || 'the lead')}"><i class="fa-solid fa-phone" aria-hidden="true"></i> Call</a>` : ''}</div>`;
   // Calls due (a chip narrows it to the overdue ones, or the ones later today).
   const calls = view === 'overdue' ? follow.filter(l => l.followUpAt < now) : view === 'later' ? follow.filter(l => l.followUpAt >= now) : follow;
   B.push(['s-follow', ['calls', 'overdue', 'later'], section(view === 'overdue' ? 'Overdue calls' : view === 'later' ? 'Calls later today' : 'Follow-up calls', calls.length,

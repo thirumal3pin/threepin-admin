@@ -305,24 +305,17 @@
   // → { state: 'lost'|'hold'|'overdue'|'today'|'later'|'todo'|'waiting'|'none', at, text, action }
   function nextOf(p) {
     var b = S.briefs[p.key], v = b && b.v;
-    // The date the team set in the sheet's "Next follow-up" column wins over the AI's reading of the
-    // notes. "No follow-up" takes the lead off the due lists (a lost brief still says why).
-    var nf = p.team.nextFu;
-    if (nf && !nf.unread && !(nf.none && v && v.stage === 'lost')) {
-      if (nf.none) return { state: 'off', text: 'No follow-up', action: '', set: true };
-      var dd = istDay(nf.at) - istDay(Date.now());
-      return { state: dd < 0 ? 'overdue' : dd === 0 ? 'today' : 'later', at: nf.at, text: (dd < 0 ? 'Overdue · ' : '') + whenText(nf.at), action: (v && v.next && v.next.action) || '', set: true };
-    }
-    if (!v) return null;
-    if (v.stage === 'lost') return { state: 'lost', text: 'Lost · ' + (LOST_NAME[v.lostReason] || 'not interested'), action: '' };
-    if (v.stage === 'on_hold') return { state: 'hold', at: v.holdUntil, text: 'On hold' + (v.holdUntil ? ' till ' + whenText(v.holdUntil) : ''), action: v.next.action || '' };
-    var at = v.next.dueAt || (v.visit && v.visit.status === 'scheduled' && v.visit.at) || null;
-    if (v.next.owner === 'team' && at) {
-      var d = istDay(at) - istDay(Date.now());
-      return { state: d < 0 ? 'overdue' : d === 0 ? 'today' : 'later', at: at, text: (d < 0 ? 'Overdue · ' : '') + whenText(at), action: v.next.action || '' };
-    }
-    if (v.next.owner === 'team') return { state: 'todo', text: 'To do', action: v.next.action || '' };
-    if (v.next.owner === 'lead') return { state: 'waiting', text: 'Waiting for them', action: v.next.action || '' };
+    // The state comes from the shared rule (crm-assets/metaLeadsModel.js nextFollowUp — My Day counts
+    // with the same one); the words are this page's.
+    var n = MM().nextFollowUp(p, v || null, Date.now());
+    if (!n) return null;
+    var act = (v && v.next && v.next.action) || '';
+    if (n.state === 'off') return { state: 'off', text: 'No follow-up', action: '', set: true };
+    if (n.state === 'lost') return { state: 'lost', text: 'Lost · ' + (LOST_NAME[v.lostReason] || 'not interested'), action: '' };
+    if (n.state === 'hold') return { state: 'hold', at: n.at, text: 'On hold' + (n.at ? ' till ' + whenText(n.at) : ''), action: act };
+    if (n.state === 'overdue' || n.state === 'today' || n.state === 'later') return { state: n.state, at: n.at, text: (n.state === 'overdue' ? 'Overdue · ' : '') + whenText(n.at), action: act, set: !!n.set };
+    if (n.state === 'todo') return { state: 'todo', text: 'To do', action: act };
+    if (n.state === 'waiting') return { state: 'waiting', text: 'Waiting for them', action: act };
     return { state: 'none', text: '', action: '' };
   }
   function isDue(p) { var n = nextOf(p); return !!n && (n.state === 'overdue' || n.state === 'today'); }

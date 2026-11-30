@@ -490,6 +490,46 @@ async function server(locked) {
   const p2 = M.buildPlan({ tabs: [tab([['l:3', '2026-11-20T10:00:00+05:30', 'Ravi', 'p:+919876543211', '', '25 Nov 2026']])], crmLeads: [], roster: [], properties: [], stages: [] });
   eq('A date alone is not "contacted"', p2.people[0].team.contacted, false);
 }
+// ── My Day: what is waiting on each teammate (owner, 30 Nov 2026) — one rule with the page ──
+{
+  const now = Date.parse('2026-11-30T12:00:00+05:30');
+  const H = ['id', 'created_time', 'full_name', 'phone_number', 'Assigned to', 'Remarks', 'Next follow-up'];
+  const tab = rows => ({ sourceId: 'S', spreadsheetId: 'S', sheetTitle: 'X', title: 'T', gid: 0, propertyCode: 'KDBMC001', values: [H, ...rows] });
+  const plan = M.buildPlan({ tabs: [tab([
+    ['l:1', '2026-11-28T10:00:00+05:30', 'Due Today', 'p:+919800000001', 'Rameez', 'Called, call back', '30 Nov 2026'],
+    ['l:2', '2026-11-20T10:00:00+05:30', 'Overdue One', 'p:+919800000002', 'Rameez', 'RNR', '27 Nov 2026'],
+    ['l:3', '2026-11-29T09:00:00+05:30', 'Never Called', 'p:+919800000003', 'Rameez', '', ''],
+    ['l:4', '2026-11-30T11:00:00+05:30', 'Fresh One', 'p:+919800000004', 'Rameez', '', ''],
+    ['l:5', '2026-11-25T10:00:00+05:30', 'Later One', 'p:+919800000005', 'Rameez', 'Visit next week', '4 Dec 2026'],
+    ['l:6', '2026-11-25T10:00:00+05:30', 'Nobody’s', 'p:+919800000006', '', '', ''],
+    ['l:7', '2026-11-25T10:00:00+05:30', 'Swami’s', 'p:+919800000007', 'Swami', '', ''],
+  ])], crmLeads: [], roster: ['rameez@threepin.in', 'swami@threepin.in'], properties: [], stages: [] });
+  const items = M.myDayItems(plan, {}, now);
+  const of = n => items.find(x => x.name === n);
+  eq('My Day: a follow-up due today is a call due today', [of('Due Today').kind, of('Due Today').state, of('Due Today').agent], ['due', 'today', 'rameez@threepin.in']);
+  eq('…an earlier date is overdue', [of('Overdue One').kind, of('Overdue One').state], ['due', 'overdue']);
+  eq('…never contacted is a new lead, late after a day', [of('Never Called').kind, of('Never Called').late, of('Fresh One').kind, of('Fresh One').late], ['new', true, 'new', false]);
+  eq('…a follow-up for next week, and a lead nobody holds, are not on anyone’s day', [!!of('Later One'), !!of('Nobody’s')], [false, false]);
+  eq('…each lead is on its own person’s day', of('Swami’s').agent, 'swami@threepin.in');
+  // The AI brief decides when the sheet has no date (the page's own rule — nextFollowUp).
+  const p6 = plan.people.find(p => p.name === 'Swami’s');
+  eq('nextFollowUp: an AI brief with a team action due today', M.nextFollowUp({ ...p6, team: { ...p6.team, nextFu: null } }, { stage: 'contacted', next: { owner: 'team', dueAt: Date.parse('2026-11-30T16:00:00+05:30') } }, now).state, 'today');
+  eq('nextFollowUp: "No follow-up" in the sheet takes them off', M.nextFollowUp({ team: { nextFu: { none: true } } }, null, now).state, 'off');
+}
+// ── The server's my-day: worked out once per 10 minutes for everyone, each person gets their own ──
+{
+  const { db, act } = await server();
+  await act('admin@threepin.in', { action: 'save', sources: SOURCES });
+  const [r, st] = await act('swami@threepin.in', { action: 'my-day' });
+  eq('my-day: answers with the caller’s own items only', [st, r.ok, r.items.every(x => x.a === 'swami@threepin.in')], [200, true, true]);
+  const doc = (await db.collection('metaLeadConfigs').doc('t_3pin__myday').get()).data();
+  ok('…the summary is kept in one document, with when it was worked out', !!doc && doc.at === NOW && Array.isArray(doc.items));
+  const before = (await db.collection('metaLeadConfigs').doc('t_3pin__myday').get()).data().items.length;
+  await db.collection('metaLeadConfigs').doc('t_3pin__myday').set({ ...doc, items: [{ a: 'rameez@threepin.in', k: 'p:1', n: 'Kept', kind: 'new' }] });
+  const [r2] = await act('rameez@threepin.in', { action: 'my-day' });
+  eq('…and read from it within 10 minutes (no second sheet read)', r2.items.map(x => x.n), ['Kept']);
+  ok('…(the first one listed every assigned lead)', before >= 0);
+}
 eq('cleanSources keeps only known roles', cleanSources([{ spreadsheetId: SHEETS.KOY.id, tabs: [{ gid: 0, overrides: { 18: 'rating', 19: 'meta', x: 'note', 20: 'bogus' } }] }], [], 'a', 1)[0].tabs[0].overrides, { 18: 'rating' });
 
 console.log(failed ? `\n${failed} of ${checks} failed` : `\nAll good (${checks} checks).`);

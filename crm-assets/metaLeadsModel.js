@@ -653,6 +653,61 @@ export function buildPlan({ tabs, crmLeads, roster, properties, stages } = {}) {
   return { tabs: tabOut, properties: props, people, issues, enquiries: all.length };
 }
 
+// ── When to call next, and what is waiting on whom (one rule for the Meta Ads page and My Day) ──
+export const istDayNo = t => Math.floor((t + FU_IST) / 86400000);
+/**
+ * The person's next follow-up and how it stands today. The date the team set in the sheet's "Next
+ * follow-up" column wins over the AI brief's reading of the notes; "No follow-up" takes them off the
+ * due lists (a lost brief still says why).
+ *   brief: the stored AI brief's verdict (briefs[p.key].v), or null
+ * → null | { state: 'off'|'lost'|'hold'|'overdue'|'today'|'later'|'todo'|'waiting'|'none', at, set, v }
+ */
+export function nextFollowUp(p, v, now = Date.now()) {
+  const nf = p.team && p.team.nextFu;
+  if (nf && !nf.unread && !(nf.none && v && v.stage === 'lost')) {
+    if (nf.none) return { state: 'off', set: true, v };
+    const dd = istDayNo(nf.at) - istDayNo(now);
+    return { state: dd < 0 ? 'overdue' : dd === 0 ? 'today' : 'later', at: nf.at, set: true, v };
+  }
+  if (!v) return null;
+  if (v.stage === 'lost') return { state: 'lost', v };
+  if (v.stage === 'on_hold') return { state: 'hold', at: v.holdUntil, v };
+  const next = v.next || {};
+  const at = next.dueAt || (v.visit && v.visit.status === 'scheduled' && v.visit.at) || null;
+  if (next.owner === 'team' && at) {
+    const d = istDayNo(at) - istDayNo(now);
+    return { state: d < 0 ? 'overdue' : d === 0 ? 'today' : 'later', at, v };
+  }
+  if (next.owner === 'team') return { state: 'todo', v };
+  if (next.owner === 'lead') return { state: 'waiting', v };
+  return { state: 'none', v };
+}
+const SLA_MS = 24 * 3600000;
+/**
+ * For My Day (owner, 30 Nov 2026: "pending leads to follow up due today" — the ad leads counted with
+ * the CRM's): what is waiting on each teammate. A follow-up due today or overdue → 'due'; never
+ * contacted → 'new' (late: waiting over a day — from the first enquiry, or from a new enquiry if they
+ * were answered before).
+ *   briefs: { [personKey]: { v } }   → [{ agent, key, name, phone, phoneKey, code, kind, state, at, late }]
+ */
+export function myDayItems(plan, briefs, now = Date.now()) {
+  const out = [];
+  for (const p of (plan && plan.people) || []) {
+    const agent = p.team && p.team.agent;
+    if (!agent) continue;
+    const b = briefs && briefs[p.key];
+    const n = nextFollowUp(p, b && b.v, now);
+    const code = (p.properties || [])[0] || '';
+    const base = { agent, key: p.key, name: p.name || '', phone: p.phone || '', phoneKey: p.phoneKey || '', code };
+    if (n && (n.state === 'overdue' || n.state === 'today')) out.push({ ...base, kind: 'due', state: n.state, at: n.at || null });
+    else if (!p.team.contacted) {
+      const waitAt = p.team.everContacted ? p.lastAt : p.firstAt;
+      out.push({ ...base, kind: 'new', at: waitAt || null, late: !!waitAt && now - waitAt > SLA_MS });
+    }
+  }
+  return out;
+}
+
 /** Priority for a property's view (or overall when code is empty): revisited for it, or reopening. */
 export function isPriorityFor(p, code) {
   if (!code) return p.priority;

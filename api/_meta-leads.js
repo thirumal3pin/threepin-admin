@@ -40,7 +40,7 @@ import { getDb, verifyCrmUser } from './_bot-shared.js';
 import { effectiveConfig } from '../shared-assets/agent-config.js';
 import { getSheetsToken, TENANT_ID } from './_inventory-shared.js';
 import * as TM from '../shared-assets/task-model.js';
-import { parseSheetLink, classifyColumns, columnIssues, ROLES, planSheetWrite } from '../crm-assets/metaLeadsModel.js';
+import { parseSheetLink, classifyColumns, columnIssues, ROLES, planSheetWrite, buildPlan, myDayItems } from '../crm-assets/metaLeadsModel.js';
 import { briefAction, briefsAction, defaultClassify } from './_meta-leads-brief.js';
 import { sendEmail } from './_bot-shared.js';
 import * as MA from './_meta-assign.js';
@@ -180,6 +180,7 @@ export async function metaLeadsAction(user, body, deps) {
 
   // The AI brief of one person, and every stored brief (api/_meta-leads-brief.js).
   if (action === 'briefs') return briefsAction(user, deps);
+  if (action === 'my-day') return myDayAction(user, deps);
   if (action === 'brief') return briefAction(user, { ...body }, { ...deps, classify: deps.classify || defaultClassify });
 
   if (action === 'config') {
@@ -459,7 +460,42 @@ export async function metaLeadsAction(user, body, deps) {
 // (or every ad, when the admin set "Ads: all"), mark them up in the sheet, and ask for one person's
 // AI brief. Never the setup, never everyone's stored briefs.
 // (No AI brief for agents: it is built from the CRM lead's notes and conversation, whoever's it is.)
-const AGENT_ACTIONS = new Set(['config', 'read', 'write', 'briefs']);
+const AGENT_ACTIONS = new Set(['config', 'read', 'write', 'briefs', 'my-day']);
+
+// ── My Day (owner, 30 Nov 2026: "pending leads to follow up due today" — the ad leads counted with
+// the CRM's) ──
+// What is waiting on each teammate in the ad sheets: follow-ups due today or overdue, and leads
+// nobody has contacted. Worked out from every connected sheet at most every 10 minutes (the Google
+// reads happen then, as the system — new leads get their default person on the way, as the tick
+// does) and kept in ONE document; every My Day open costs one read of it. Each person gets only the
+// leads assigned to them. The CRM side is left out here (crmLeads: []) — My Day drops a person who
+// is already one of the caller's CRM leads, by phone.
+const MYDAY_TTL = 10 * 60 * 1000;
+async function myDayAction(user, deps) {
+  const T = user.tenantId, db = deps.db, now = deps.now();
+  const ref = db.collection(COLLECTION).doc(T + '__myday');
+  const snap = await ref.get();
+  let d = snap.exists ? snap.data() : null;
+  if (!d || !(now - (d.at || 0) < MYDAY_TTL)) {
+    try {
+      const [out, status] = await metaLeadsAction({ tenantId: T, email: 'auto@myday', role: 'system' }, { action: 'read' }, deps);
+      if (status !== 200 || !out || !out.ok) throw new Error((out && out.error) || 'read failed');
+      const people = await MA.teamPeople(T, deps);
+      const plan = buildPlan({ tabs: out.tabs || [], crmLeads: [], roster: people.map(p => p.email), properties: {}, stages: [] });
+      const [bo] = await briefsAction({ tenantId: T }, deps);
+      const items = myDayItems(plan, (bo && bo.briefs) || {}, now)
+        .map(x => ({ a: x.agent, k: x.key, n: String(x.name || '').slice(0, 60), ph: x.phone || '', pk: x.phoneKey || '', c: x.code || '', kind: x.kind, st: x.state || null, at: x.at || null, late: !!x.late }));
+      d = { tenantId: T, at: now, items };
+      await ref.set(d);
+    } catch (e) {
+      console.error('meta my-day:', e.message);
+      // The last summary, however old, beats nothing; with none, My Day simply counts no ad leads.
+      if (!d) return [{ ok: false, error: 'The ad sheets could not be read just now' }, 200];
+    }
+  }
+  const me = String(user.email || '').toLowerCase();
+  return [{ ok: true, at: d.at, items: (d.items || []).filter(x => x.a === me) }, 200];
+}
 // Agents who have been given at least one ad lead (api/_meta-assign.js keeps the list): the menu shows
 // them Meta Ads Leads even when the admin did not give them the Ads tab. Used by api/_agent.js 'me'.
 export async function hasAssignedAdLeads(db, tenantId, email) {
