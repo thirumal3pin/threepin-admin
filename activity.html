@@ -83,6 +83,19 @@
           <p>Middles (medians) are the office team’s; outside agents and you are shown but don’t set them.</p>
         </details>
       </section>
+
+      <section class="card ac-card" aria-labelledby="feedTitle">
+        <div class="pad">
+          <div class="ac-h"><h3 id="feedTitle">Everyone’s activity log <span class="ac-dim" id="feedCount"></span></h3>
+            <div class="ac-feedbar">
+              <label class="ac-sort">Person <select id="feedWho"><option value="">Everyone</option></select></label>
+              <div class="ac-seg sm" role="group" aria-label="Show in the log" data-for="feed"><button type="button" class="ac-segb" data-lf="all" aria-pressed="true">Everything</button><button type="button" class="ac-segb" data-lf="work" aria-pressed="false">Work done</button><button type="button" class="ac-segb" data-lf="screens" aria-pressed="false">Screens</button><button type="button" class="ac-segb" data-lf="clicks" aria-pressed="false">Clicks</button></div>
+            </div>
+          </div>
+          <ol class="ac-log tall" id="feed" data-show="all"><li class="ac-empty">Loading…</li></ol>
+          <p class="note">Each page sends what was done every few minutes; tap Refresh for the latest. Tap a line to open that person’s day.</p>
+        </div>
+      </section>
     </section>
 
     <!-- ── one person, one day ── -->

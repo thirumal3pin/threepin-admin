@@ -211,6 +211,39 @@ t('the timeline joins split stretches and runs of taps', () => {
   assert.equal(C.clickWords(rows.find(r => r.kind === 'clicks').labels), 'Save ×2 · Filter');
 });
 
+t('the activity log reads like the owner’s example, one line per thing done', () => {
+  const ev = [
+    { k: 'p', t: at(10), p: 'crm', d: 'phone' },
+    { k: 's', t: at(10), e: at(10, 1), p: 'crm', v: 'kanban', vl: 'CRM · Board', a: 60000, i: 0 },
+    { k: 'c', t: at(10, 1), p: 'crm', v: 'kanban', l: 'Ravi Kumar 3 BHK', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar' },
+    { k: 's', t: at(10, 1), e: at(10, 3), p: 'crm', v: 'kanban', vl: 'CRM · Board', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar', a: 120000, i: 0 },
+    { k: 's', t: at(10, 3), e: at(10, 5), p: 'crm', v: 'kanban', vl: 'CRM · Board', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar', a: 120000, i: 0 },
+    { k: 'e', t: at(10, 2), a: 'note', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar', x: 'Wants 3 BHK near the metro' },
+    { k: 'c', t: at(10, 3), p: 'crm', v: 'kanban', l: 'Call · Ravi Kumar', x: 'tel', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar' },
+    { k: 'e', t: at(10, 3), a: 'call', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar' },
+    { k: 'e', t: at(10, 4), a: 'h:visit', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar', x: 'Site visit scheduled — <b>Sat 30 Nov, 10:00 am</b>' },
+    { k: 'e', t: at(10, 4, 30), a: 'visit-confirm-sent', x: 'sent to the client by WhatsApp · Ravi Kumar · ANN010' },
+    { k: 's', t: at(10, 6), e: at(10, 8), p: 'crm', v: 'meta-leads', vl: 'Meta Ads Leads · Leads', a: 120000, i: 0 },
+    { k: 'e', t: at(10, 7), a: 'ad-take', ft: 'ad', fi: 'k1', fn: 'Asha' },
+    { k: 'e', t: at(10, 8), a: 'ad-work', ft: 'ad', fi: 'k1', fn: 'Asha', x: 'rating → 4, note: called, interested, next follow-up 2 Dec 2026' },
+    { k: 'e', t: at(10, 9), a: 'h:followed-up', ft: 'lead', fi: 'L1', fn: 'Ravi Kumar', x: 'Handled: <b>call back</b>' },
+  ];
+  const L = C.logLines(ev).map(l => l.text + (l.detail ? ' | ' + l.detail : '') + (l.ms ? ' [' + Math.round(l.ms / 60000) + 'm]' : ''));
+  assert.deepEqual(L, [
+    'Opened CRM on the phone',
+    'On CRM · Board [1m]',
+    'Opened lead Ravi Kumar [4m]',
+    'Updated notes · Ravi Kumar | “Wants 3 BHK near the metro”',
+    'Clicked Call · Ravi Kumar',
+    'Site visit scheduled — Sat 30 Nov, 10:00 am · Ravi Kumar',
+    'Site visit confirmation sent to the client by WhatsApp · Ravi Kumar · ANN010',
+    'On Meta Ads Leads · Leads [2m]',
+    'Took a lead (Meta ads) · Asha',
+    'Updated Meta lead · Asha | rating → 4, note: called, interested, next follow-up 2 Dec 2026',
+    'Follow-up done · Ravi Kumar | Handled: call back',
+  ], L.join('\n'));
+});
+
 t('words', () => {
   assert.equal(C.actionWords('h:stage'), 'Moved the stage');
   assert.equal(C.actionWords('h:something-new'), 'Lead: something new');

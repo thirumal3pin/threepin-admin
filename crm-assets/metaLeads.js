@@ -1124,7 +1124,12 @@
             var who = S.plan && S.plan.people.find(function (x) { return (x.enquiries || []).some(function (q) { return q.metaId === ed.metaId; }); });
             var k = who ? who.key : ed.metaId;
             var w = wrote[k] || (wrote[k] = { name: who ? who.name : '', what: {} });
-            w.what[{ log: 'note', nextfu: 'next follow-up', rating: 'rating', assigned: 'assigned' }[ed.field] || ed.header || 'a cell'] = true;
+            // What was written, with its value: "rating → 4", "note: called, interested", "next follow-up 2 Dec 2026".
+            var v = String(ed.value == null ? '' : ed.value).replace(/\s+/g, ' ').trim();
+            var said = ed.field === 'rating' ? 'rating → ' + (v || 'cleared') : ed.field === 'log' ? 'note: ' + v.slice(0, 70)
+              : ed.field === 'nextfu' ? 'next follow-up ' + (v || 'cleared') : ed.field === 'assigned' ? 'assigned to ' + (v || 'nobody')
+              : (ed.header || 'a cell') + (v ? ': ' + v.slice(0, 40) : '');
+            w.what[said] = true;
           });
           conflicts = conflicts.concat(d.conflicts || []); errs = errs.concat(d.errors || []);
           if ((d.applied || []).length) g.done = true;
@@ -1136,11 +1141,11 @@
     if (window.PinActivity) {
       var keys = Object.keys(wrote);
       if (how === 'bulk' && keys.length) {
-        var all = {}; keys.forEach(function (k) { Object.keys(wrote[k].what).forEach(function (w) { all[w] = true; }); });
+        var all = {}; keys.forEach(function (k) { Object.keys(wrote[k].what).forEach(function (w) { all[w.replace(/^(rating|note|next follow-up|assigned to)\b.*$/, '$1')] = true; }); });
         window.PinActivity.log('ad-bulk', { x: keys.length + ' lead' + (keys.length > 1 ? 's' : '') + ': ' + Object.keys(all).join(', ') });
       } else keys.forEach(function (k) {
         var what = Object.keys(wrote[k].what);
-        var a = how === 'take' ? 'ad-take' : what.length === 1 && what[0] === 'assigned' ? 'ad-assign' : 'ad-work';
+        var a = how === 'take' ? 'ad-take' : what.length === 1 && /^assigned to /.test(what[0]) ? 'ad-assign' : 'ad-work';
         window.PinActivity.log(a, { ft: 'ad', fi: k, fn: wrote[k].name, x: what.join(', ') });
       });
     }

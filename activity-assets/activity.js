@@ -131,7 +131,31 @@ function drawBoard() {
   }
   sortPeople(false);
   setupWords(B.off);
+  loadFeed();
 }
+
+// ── Everyone's activity log (the day's lines, each with who) ──
+let F = null;
+async function loadFeed(force = false) {
+  const key = 'feed:' + day;
+  if (!force && cache.has(key)) { F = cache.get(key); drawFeed(); return; }
+  $('feed').innerHTML = '<li class="ac-empty">Loading…</li>';
+  try { F = await act('feed', { day }); cache.set(key, F); drawFeed(); }
+  catch (e) { $('feed').innerHTML = `<li class="ac-empty">${esc(e.message)}</li>`; }
+}
+function drawFeed() {
+  const sel = $('feedWho'), was = sel.value;
+  const withLines = new Set(F.lines.map(l => l.uid));
+  sel.innerHTML = '<option value="">Everyone</option>' + F.people.filter(p => withLines.has(p.uid)).map(p => `<option value="${esc(p.uid)}">${esc(p.name)}${p.viewer ? ' (you)' : ''}</option>`).join('');
+  if ([...sel.options].some(o => o.value === was)) sel.value = was;
+  const lines = sel.value ? F.lines.filter(l => l.uid === sel.value) : F.lines;
+  $('feedCount').textContent = `${lines.length} lines${F.cut ? ` · the earliest ${F.cut} left out` : ''}`;
+  $('feed').innerHTML = logHtml(lines, [], { who: !sel.value });
+  if (day === dayOf()) $('feed').scrollTop = $('feed').scrollHeight;
+}
+$('feedWho').addEventListener('change', () => { if (F) drawFeed(); });
+wireLogFilters(document, 'feed');
+$('feed').addEventListener('click', e => { const li = e.target.closest('li[data-uid]'); if (li) openPerson(li.dataset.uid); });
 
 function personRow(p, scale) {
   const R = p.R, k = R.k || {}, a = R.attendance, due = R.due || {}, sp = R.speed || {};
@@ -227,6 +251,10 @@ function drawPerson() {
   $('pBody').innerHTML = `
     ${talkHtml}
     <div class="ac-tiles">${tiles}</div>
+    <section class="card ac-card" aria-labelledby="logT"><div class="pad"><div class="ac-h"><h3 id="logT">Activity log <span class="ac-dim">${P.log.length} lines · every screen, click and action, in order</span></h3>
+      ${logFilters('plog')}</div>
+      <ol class="ac-log" id="plog" data-show="all">${logHtml(P.log, R.gaps)}</ol>
+    </div></section>
     <section class="card ac-card" aria-labelledby="stripT"><div class="pad"><h3 id="stripT">The day <span class="ac-dim">${clock(R.firstAt)} – ${clock(R.lastAt)}</span></h3>
       ${dayStrip(R)}
       ${spanLegend(R)}
@@ -240,20 +268,44 @@ function drawPerson() {
     <section class="card ac-card" aria-labelledby="leadsT"><div class="pad"><h3 id="leadsT">Leads worked <span class="ac-dim">${k.leadsOpened} opened · ${k.leadsActed} acted on</span></h3>${itemsTable(R.leads, 'Lead', 'lead')}</div></section>
     ${R.ads.length ? `<section class="card ac-card" aria-labelledby="adsT"><div class="pad"><h3 id="adsT">Ad leads <span class="ac-dim">${k.adWorked} worked</span></h3>${itemsTable(R.ads, 'Person', 'ad')}</div></section>` : ''}
     ${R.props.length ? `<section class="card ac-card" aria-labelledby="propsT"><div class="pad"><h3 id="propsT">Properties looked at</h3>${itemsTable(R.props, 'Property', 'property')}</div></section>` : ''}
-    <section class="card ac-card" aria-labelledby="tlT"><div class="pad"><div class="ac-h"><h3 id="tlT">Timeline</h3>
-      <div class="ac-seg sm" role="group" aria-label="Show in the timeline">${[['key', 'Work + gaps'], ['all', 'Everything'], ['screens', 'Screens'], ['taps', 'Taps']].map(([v, l], i) => `<button type="button" class="ac-segb" data-tl="${v}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div></div>
-      <ol class="ac-tl" id="timeline" data-show="key">${timelineHtml(timeline, R)}</ol>
-    </div></section>
     <details class="card ac-card ac-more"><summary class="pad"><span>Where the time went · screens and tabs used <span class="ac-dim">${R.clicks} taps</span></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary><div class="pad">
       <div class="ac-cols"><div><h4>By kind of work</h4>${catList(R)}</div><div><h4>Gaps of 15 minutes or more</h4>${R.gaps.length ? `<ul class="ac-gaps">${R.gaps.map(g => `<li><b>${clock(g.from)} – ${clock(g.to)}</b> ${hm(g.ms)}${g.lunch ? ' (incl. ' + hm(g.lunch) + ' lunch)' : ''} · ${g.kind === 'idle' ? 'app open, untouched' : g.kind === 'away' ? 'out of the app' : 'untouched, then out of the app'}</li>`).join('')}</ul>` : '<p class="ac-dim">None.</p>'}</div></div>
       <div class="ac-tw" tabindex="0" role="region" aria-label="Screens and tabs used"><table class="ac-t ac-mini"><thead><tr><th scope="col">Screen</th><th scope="col">Kind</th><th scope="col">Active</th><th scope="col">Idle</th><th scope="col">Visits</th></tr></thead>
       <tbody>${R.screens.map(s => `<tr><th scope="row" data-label="Screen">${esc(s.label)}</th><td data-label="Kind">${esc(s.cat)}</td><td data-label="Active" class="ac-num">${hm(s.activeMs)}</td><td data-label="Idle" class="ac-num">${hm(s.idleMs)}</td><td data-label="Visits" class="ac-num">${s.visits}</td></tr>`).join('')}</tbody></table></div>
     </div></details>`;
-  $('pBody').querySelectorAll('[data-tl]').forEach(b => b.addEventListener('click', () => {
-    $('pBody').querySelectorAll('[data-tl]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    $('timeline').dataset.show = b.dataset.tl;
-    say('Timeline: ' + b.textContent);
+  wireLogFilters($('pBody'), 'plog');
+  if (P.day === dayOf()) { const ol = $('plog'); ol.scrollTop = ol.scrollHeight; }   // today: the latest at hand
+}
+
+// ── The activity log: one line per thing done ──
+const LOG_ICON = { page: 'fa-solid fa-arrow-right-to-bracket', screen: 'fa-regular fa-window-maximize', open: 'fa-regular fa-folder-open', idle: 'fa-regular fa-hourglass-half',
+  tap: 'fa-solid fa-hand-pointer', action: 'fa-solid fa-check', gap: 'fa-regular fa-circle-pause' };
+const LOG_KIND = { page: 'screens', screen: 'screens', open: 'screens', idle: 'screens', tap: 'clicks', action: 'work', gap: 'screens' };
+function logFilters(id) {
+  return `<div class="ac-seg sm" role="group" aria-label="Show in the log" data-for="${id}">${[['all', 'Everything'], ['work', 'Work done'], ['screens', 'Screens'], ['clicks', 'Clicks']].map(([v, l], i) => `<button type="button" class="ac-segb" data-lf="${v}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>`;
+}
+function wireLogFilters(root, id) {
+  root.querySelectorAll(`[data-for="${id}"] [data-lf]`).forEach(b => b.addEventListener('click', () => {
+    root.querySelectorAll(`[data-for="${id}"] [data-lf]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $(id).dataset.show = b.dataset.lf;
+    say('Activity log: ' + b.textContent);
   }));
+}
+// lines: from the server (activity-core.js logLines); gaps: stretches with nothing (shown in place).
+function logHtml(lines, gaps = [], { who = false } = {}) {
+  const all = lines.map(l => ({ ...l })).concat((gaps || []).map(g => ({ t: g.from, kind: 'gap', text: `Nothing for ${hm(g.ms)}${g.lunch ? ' (incl. ' + hm(g.lunch) + ' lunch)' : ''}${g.kind === 'idle' ? ' — app open, untouched' : g.kind === 'away' ? ' — out of the app' : ''}`, ms: null })));
+  all.sort((a, b) => a.t - b.t);
+  if (!all.length) return '<li class="ac-empty">Nothing yet. Pages send what was done every few minutes — tap Refresh.</li>';
+  let lastHour = null;
+  return all.map(l => {
+    const h = new Date(l.t + 5.5 * 3600000).getUTCHours();
+    const head = h !== lastHour ? `<li class="ac-hr" data-k="hr"><span>${(h % 12 || 12) + (h < 12 ? ' am' : ' pm')}</span></li>` : '';
+    lastHour = h;
+    return head + `<li class="lg-${l.kind}${l.touch ? ' touch' : ''}" data-k="${LOG_KIND[l.kind] || 'screens'}"${l.uid ? ` data-uid="${esc(l.uid)}"` : ''}>`
+      + `<time>${clock(l.t)}</time><i class="${LOG_ICON[l.kind] || LOG_ICON.screen}" aria-hidden="true"></i>`
+      + `<span class="ac-tx">${who ? `<b class="lg-who">${esc(l.who)}</b> ` : ''}${esc(l.text)}${l.detail ? `<span class="ac-sub">${esc(l.detail)}</span>` : ''}</span>`
+      + (l.ms ? `<span class="ac-du">${hm(l.ms)}</span>` : '<span></span>') + `</li>`;
+  }).join('');
 }
 
 // The day strip: 8 am – 9 pm (wider if the day was), a block for each kind of time, a tick for each touch.
@@ -413,7 +465,7 @@ $('todayBtn').addEventListener('click', () => { day = dayOf(); pushUrl(true); sh
 $('refresh').addEventListener('click', e => busy(e.currentTarget, async () => {
   if (window.PinActivity) await window.PinActivity.flush();   // my own last few minutes first
   cache.clear();
-  if (mode === 'week') await loadWeek(true); else if (uid) await loadPerson(); else await loadBoard(true);
+  if (mode === 'week') await loadWeek(true); else if (uid) await loadPerson(); else { await loadBoard(true); await loadFeed(true); }
   say('Refreshed');
 }));
 $('toggleOff').addEventListener('click', e => busy(e.currentTarget, async () => {

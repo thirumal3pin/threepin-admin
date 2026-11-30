@@ -31,7 +31,7 @@ import { readLeads } from './_lead-views.js';
 import { stageKindOf } from '../crm-assets/pipeline.js';
 import { relabel } from './_usage.js';
 import {
-  cleanEvent, analyseDay, teamOf, timelineOf, talkingPoints, speedOf, summariseSpeed, isTouch, isStaff, median, istHours,
+  cleanEvent, analyseDay, teamOf, timelineOf, logLines, talkingPoints, speedOf, summariseSpeed, isTouch, isStaff, median, istHours,
   dayOf, hourOf, DEFAULT_VIEWERS, MAX_EVENTS_PER_POST, docIdOf,
 } from '../shared-assets/activity-core.js';
 import { addDays, isDay, isTracked, docId as attendanceId } from '../shared-assets/attendance-core.js';
@@ -301,7 +301,7 @@ async function person(db, user, body) {
   const avg = f => { const xs = hist.map(f).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
   const usual = { days: hist.length, touches: avg(h => h.touches), accountedMs: avg(h => h.accountedMs), utilisation: avg(h => h.utilisation), workedMs: avg(h => h.workedMs || null) };
   return json({ ok: true, day, now, person: { uid, email: lc(u.email), name: nameOf(u), role: roleOf(u), viewer: viewersOf().includes(lc(u.email)) },
-    R, timeline: timelineOf(evOf(7)), usual, talk: talkingPoints(R, hist), hist: hist.map(h => ({ day: h.day, touches: h.touches, accountedMs: h.accountedMs })) });
+    R, timeline: timelineOf(evOf(7)), log: logLines(evOf(7)), usual, talk: talkingPoints(R, hist), hist: hist.map(h => ({ day: h.day, touches: h.touches, accountedMs: h.accountedMs })) });
 }
 
 async function week(db, user, body) {
@@ -363,6 +363,23 @@ async function week(db, user, body) {
   return json({ ok: true, days, people, team, coverage: { enq, signed, total, uncovered } });
 }
 
+// Everyone's activity log for a day: one line per thing done, each with who did it, in time order.
+async function feed(db, user, body) {
+  const day = isDay(body.day) ? body.day : dayOf();
+  const [users, docs] = await Promise.all([teamUsers(user.tenantId), dayDocs(db, user.tenantId, day)]);
+  const viewers = viewersOf();
+  const lines = [];
+  for (const u of users) {
+    const d = docs.get(u.uid);
+    if (!d) continue;
+    for (const l of logLines(d.ev || [])) lines.push({ ...l, uid: u.uid, who: nameOf(u) });
+  }
+  lines.sort((a, b) => a.t - b.t);
+  const cap = 6000;
+  return json({ ok: true, day, now: Date.now(), people: users.map(u => ({ uid: u.uid, name: nameOf(u), role: roleOf(u), viewer: viewers.includes(lc(u.email)) })),
+    lines: lines.length > cap ? lines.slice(-cap) : lines, cut: lines.length > cap ? lines.length - cap : 0 });
+}
+
 async function settings(db, user, body) {
   if (typeof body.off === 'boolean') {
     await db.collection(CFG).doc(user.tenantId).set({ off: body.off, updatedBy: lc(user.email), updatedAt: Date.now() }, { merge: true });
@@ -372,7 +389,7 @@ async function settings(db, user, body) {
   return json({ ok: true, off: isOff(cfg), envOff: process.env.ACTIVITY_DISABLED === '1', viewers: viewersOf() });
 }
 
-const VIEWER = { board: 1, person: 1, week: 1, settings: 1 };
+const VIEWER = { board: 1, person: 1, week: 1, feed: 1, settings: 1 };
 
 export async function activityPost(request) {
   if (request.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405);
@@ -394,6 +411,7 @@ export async function activityAct(user, body = {}) {
       if (action === 'board') return await board(db, user, body);
       if (action === 'person') return await person(db, user, body);
       if (action === 'week') return await week(db, user, body);
+      if (action === 'feed') return await feed(db, user, body);
       if (action === 'settings') return await settings(db, user, body);
     }
     return json({ ok: false, error: 'Unknown action' }, 400);

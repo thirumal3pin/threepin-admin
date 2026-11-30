@@ -42,6 +42,7 @@ async function as(who, opts = {}) {
 const ready = page => S.until(() => page.evaluate(() => !!(window.PinActivity && window.PinActivity.peek && window.PinActivity.peek())), 20000);
 const flush = async page => { await page.evaluate(() => window.PinActivity.flush()); await wait(1200); };
 const has = (ev, f) => ev.some(f);
+let KAVYA_LEAD = '';
 // Someone looking and touching (no click that could land on a link): input events every 600 ms.
 const keepActive = async (page, ms) => { for (let t = 0; t < ms; t += 600) { await page.evaluate(() => window.dispatchEvent(new Event('pointerdown'))); await wait(600); } };
 
@@ -244,8 +245,8 @@ try {
     await ctx.setOffline(true);
     await page.evaluate(() => document.body.click());
     await page.evaluate(() => window.PinActivity.flush());
-    await wait(1500);
-    const left = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('pin.act.left.u_kavya')).length);
+    // Retries run every second while offline: watch for the kept copy rather than reading once.
+    const left = (await S.until(() => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('pin.act.left.u_kavya')).length), 6000)) || 0;
     ok('TA-10', 'Offline: a failed send is kept on the device', left >= 1, left);
     await ctx.setOffline(false);
     await page.evaluate(() => window.PinActivity.flush());
@@ -272,6 +273,31 @@ try {
     await ctx.close();
   }
 
+  // ══════ The owner's example, by real clicks: CRM → lead → notes → Call → site visit → confirmation ══════
+  {
+    const { page, ctx } = await as('kavya', { viewport: { width: 390, height: 844 }, touch: true });
+    await page.goto(S.BASE + '/crm.html');
+    await ready(page);
+    await S.until(() => page.evaluate(() => typeof leads !== 'undefined' && leads.length > 0 && document.querySelector('.lcard[data-lead]')), 20000);
+    await keepActive(page, 1800);
+    const leadId = await page.evaluate(() => document.querySelector('.lcard[data-lead]').dataset.lead);
+    await page.click(`.lcard[data-lead="${leadId}"]`).catch(() => page.evaluate(id => openDetail(id), leadId));
+    await keepActive(page, 2500);
+    await page.fill('#noteInput', 'Called, wants a 3 BHK near the metro');
+    await page.evaluate(() => addNote());
+    await keepActive(page, 1200);
+    await page.evaluate(() => document.getElementById('dpCallBtn') && document.getElementById('dpCallBtn').click());
+    await keepActive(page, 1200);
+    await page.evaluate(id => { const l = leads.find(x => x.id === id); addHistory(l, 'visit', 'Site visit scheduled — <b>Sat 30 Nov, 10:00 am</b>'); }, leadId);
+    await page.evaluate(async () => { const m = await import('/shared-assets/site-visit.js'); m.openSiteVisitDialog({ properties: [], title: 'Mr.' }); });
+    await wait(600);
+    await page.evaluate(() => { const n = document.getElementById('svmName'); if (n) n.value = 'Log Test Client'; const b = [...document.querySelectorAll('#svmModal button')].find(x => /whatsapp/i.test(x.textContent)); if (b) b.click(); });
+    await keepActive(page, 1200);
+    await flush(page);
+    KAVYA_LEAD = await page.evaluate(id => (leads.find(x => x.id === id) || {}).name, leadId);
+    await ctx.close();
+  }
+
   // ══════ The review page (Thirumal) ══════
   {
     const { page, ctx } = await as('thirumal', { viewport: { width: 1440, height: 1000 } });
@@ -289,19 +315,38 @@ try {
     ok('REP-06', 'Outside agents are in their own group and do not set the team middle', await page.evaluate(() => !!document.querySelector('tbody[data-group="agents"] tr[data-uid="u_rameez"]')));
     // Person view
     await page.click('tr[data-uid="u_swami"] .ac-open');
-    await S.until(() => page.evaluate(() => document.querySelectorAll('#timeline li').length > 3), 20000);
+    await S.until(() => page.evaluate(() => document.querySelectorAll('#plog li').length > 3), 20000);
     const body = await page.evaluate(() => document.getElementById('pBody').textContent.replace(/\s+/g, ' '));
-    ok('REP-08', 'Swami’s timeline names each action in words', ['Added a lead', 'Deleted a lead', 'Edited a property', 'Approved a request', 'Sent a message', 'Searched matches', 'Sent a site visit confirmation'].every(w => body.includes(w)),
-      ['Added a lead', 'Deleted a lead', 'Edited a property', 'Approved a request', 'Sent a message', 'Searched matches', 'Sent a site visit confirmation'].filter(w => !body.includes(w)));
-    await page.click('[data-tl="all"]');
-    const taps = await page.evaluate(() => [...document.querySelectorAll('#timeline li.clicks')].map(li => li.textContent).join(' | '));
-    ok('REP-09', 'Taps show by name in the timeline ("Everything")', /tap/.test(taps), taps.slice(0, 200));
+    const words = ['Added a lead', 'Deleted a lead', 'Edited a property', 'Approved a request', 'Sent a message', 'Searched matches', 'Site visit confirmation sent'];
+    ok('REP-08', 'Swami’s activity log names each action in words', words.every(w => body.includes(w)), words.filter(w => !body.includes(w)));
+    const taps = await page.evaluate(() => [...document.querySelectorAll('#plog li.lg-tap')].map(li => li.textContent).join(' | '));
+    ok('REP-09', 'Clicks show one by one, by name, in the activity log', /Clicked “/.test(taps), taps.slice(0, 200));
     ok('REP-10', 'Talking points for a coaching chat are shown', await page.evaluate(() => !!document.querySelector('.ac-talk li')));
     await page.goBack();
     await page.click('[data-mode="week"]');
-    await page.fill('#day', day); await page.dispatchEvent('#day', 'change');
+    await page.evaluate(d => { const i = document.getElementById('day'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, day);
     ok('REP-11', 'The week shows each person’s days and the staffing chart', !!await S.until(() => page.evaluate(() => document.querySelectorAll('#weekTable .ac-dot[data-uid]').length >= 3 && document.querySelectorAll('#coverage li').length >= 10), 20000));
     await page.screenshot({ path: join(OUT, 'activity-scenarios-week.png'), fullPage: true });
+    // The activity log, one line per thing done, in order (the owner's example).
+    await page.click('[data-mode="day"]');
+    await page.evaluate(d => { const i = document.getElementById('day'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, day);
+    await S.until(() => page.evaluate(() => document.querySelectorAll('#feed li[data-uid]').length > 5), 20000);
+    const feed = await page.evaluate(() => [...document.querySelectorAll('#feed li[data-uid]')].map(li => li.textContent.replace(/\s+/g, ' ')));
+    ok('LOG-01', 'Everyone’s activity log lists lines with who did them', feed.some(t => /Kavya/.test(t)) && feed.some(t => /Swami/.test(t)), feed.slice(0, 5));
+    await page.selectOption('#feedWho', 'u_kavya');
+    await page.click('#feed li[data-uid="u_kavya"]');
+    await S.until(() => page.evaluate(() => document.querySelectorAll('#plog li').length > 3), 20000);
+    const plog = await page.evaluate(() => [...document.querySelectorAll('#plog li:not(.ac-hr)')].map(li => li.textContent.replace(/\s+/g, ' ').trim()));
+    const want = ['Opened CRM on the phone', 'Opened lead ' + KAVYA_LEAD, 'Updated notes · ' + KAVYA_LEAD, 'Clicked Call · ' + KAVYA_LEAD, 'Site visit scheduled', 'Site visit confirmation sent to the client by WhatsApp · Log Test Client'];
+    let pos = -1; const missing = [];
+    for (const w of want) { const i = plog.findIndex((t, k) => k > pos && t.includes(w)); if (i < 0) missing.push(w); else pos = i; }
+    ok('LOG-02', 'A person’s activity log reads: opened CRM → opened the lead → notes → Call → site visit → confirmation, in that order', !missing.length, { missing, plog: plog.slice(0, 25) });
+    ok('LOG-03', 'The log says how long the lead was open', plog.some(t => t.includes('Opened lead ' + KAVYA_LEAD) && /\d+(s|m)\s*$/.test(t)), plog.filter(t => t.includes('Opened lead')));
+    ok('LOG-04', 'Call is said once (not as a tap and a call)', plog.filter(t => /Call/.test(t) && t.includes(KAVYA_LEAD)).length === 1, plog.filter(t => /Call/.test(t)));
+    await page.click('[data-for="plog"] [data-lf="clicks"]');
+    const onlyTaps = await page.evaluate(() => [...document.querySelectorAll('#plog li:not(.ac-hr)')].filter(li => getComputedStyle(li).display !== 'none').every(li => li.dataset.k === 'clicks'));
+    ok('LOG-05', 'The Clicks filter shows only clicks', onlyTaps);
+    await page.screenshot({ path: join(OUT, 'activity-log-person.png'), fullPage: false });
     if (page.__errors.length) ok('TA-97', 'No page errors (review page)', false, page.__errors);
     await ctx.close();
   }

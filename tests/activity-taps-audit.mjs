@@ -71,7 +71,7 @@ try {
       await page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); });
       const r = await page.evaluate(AUDIT);
       const tag = `${who} ${path}${open ? ' + ' + open : ''}`;
-      if (r.error) { problems.push(`${tag}: ${r.error}`); continue; }
+      if (r.error) { console.log(`FAIL ${tag}: ${r.error}`); problems.push(`${tag}: ${r.error}`); continue; }
       report.push({ tag, ...r });
       const uniq = list => [...new Map(list.map(x => [x.desc + '|' + x.text + '|' + x.label, x])).values()];
       const missed = uniq(r.missed), bad = uniq(r.bad), phone = uniq(r.phone);
@@ -83,7 +83,7 @@ try {
     }
     await ctx.close();
   }
-} catch (e) { console.error(e); problems.push('crashed: ' + e.message); }
+} catch (e) { console.log('FAIL crashed: ' + e.message); problems.push('crashed: ' + e.message); }
 finally { await S.stop(); }
 writeFileSync(join(OUT, 'activity-taps-audit.json'), JSON.stringify(report, null, 1));
 console.log(problems.length ? `\n${problems.length} page(s) with problems — details above and in tests/out/activity-taps-audit.json` : '\nEvery tappable thing is logged with a sensible name.');

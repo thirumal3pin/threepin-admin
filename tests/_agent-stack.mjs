@@ -202,6 +202,8 @@ export async function startStack({ emuPort = Number(process.env.E2E_EMU_PORT) ||
     await ctx.route('https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE_AUTH }));
     await ctx.route('https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js', r => r.fulfill({ contentType: 'text/javascript', body: FS_WRAP }));
     await ctx.route('https://www.gstatic.com/firebasejs/12.16.0/__real-firestore.js', r => r.fulfill({ contentType: 'text/javascript', body: REAL_FS }));
+    // The pages load the Firebase SDK and icons from the internet: a slow line should not fail a run.
+    ctx.setDefaultNavigationTimeout(90000);
     const page = await ctx.newPage();
     page.__errors = [];
     page.on('pageerror', e => { if (!/ViewTransition|Transition was aborted|already been terminated/.test(e.message)) page.__errors.push('pageerror: ' + e.message); });

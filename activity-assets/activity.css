@@ -229,3 +229,26 @@
 .ac-t th .ac-obs { margin-top: 6px; font-weight: 400; min-width: 0; max-width: 280px; }
 
 .ac-pilot { display: inline-block; vertical-align: middle; margin-left: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-ink); border: 1px solid var(--brand-line); }
+
+/* ── activity log: one line per thing done ── */
+.ac-log { list-style: none; margin: 0; padding: 0; font-size: 13.5px; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; }
+.ac-log.tall { max-height: 60vh; }
+.ac-log li { display: grid; grid-template-columns: 5.2em 1.4em 1fr auto; gap: 8px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.ac-log li.ac-hr { display: block; position: sticky; top: 0; background: var(--card); z-index: 1; font-weight: 700; font-size: 12px; color: var(--ink3); text-transform: uppercase; letter-spacing: .04em; padding-top: 12px; }
+.ac-log li.ac-empty { display: block; color: var(--ink3); padding: 12px 4px; }
+.ac-log time { font-variant-numeric: tabular-nums; color: var(--ink3); font-size: 12.5px; }
+.ac-log i { color: var(--ink3); text-align: center; }
+.ac-log .ac-du { font-variant-numeric: tabular-nums; color: var(--ink2); white-space: nowrap; font-size: 12.5px; }
+.ac-log li.lg-action .ac-tx { font-weight: 600; }
+.ac-log li.lg-action.touch i { color: var(--ac-good); }
+.ac-log li.lg-open .ac-tx { font-weight: 600; }
+.ac-log li.lg-tap .ac-tx { color: var(--ink2); }
+.ac-log li.lg-idle .ac-tx, .ac-log li.lg-gap .ac-tx { color: var(--ac-watch); }
+.ac-log li[data-uid] { cursor: pointer; }
+.ac-log li[data-uid]:hover { background: var(--bg); }
+.lg-who { font-weight: 700; margin-right: 2px; }
+.ac-log[data-show="work"] li:not([data-k="work"]):not(.ac-hr),
+.ac-log[data-show="screens"] li:not([data-k="screens"]):not(.ac-hr),
+.ac-log[data-show="clicks"] li:not([data-k="clicks"]):not(.ac-hr) { display: none; }
+.ac-feedbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 600px) { .ac-log li { grid-template-columns: 4.6em 1.2em 1fr; } .ac-log .ac-du { grid-column: 3; } }

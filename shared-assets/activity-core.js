@@ -456,6 +456,76 @@ export function summariseSpeed(rows) {
   };
 }
 
+// ── The activity log: one plain line per thing done, in order, nothing merged ──
+// "10:42 Opened CRM on the phone" · "Opened lead Ravi Kumar (4m)" · "Updated notes · Ravi Kumar: …" ·
+// "Clicked Call · Ravi Kumar" · "Site visit scheduled — Sat 30 Nov, 10:00" · "Took a lead (Meta ads) · Asha".
+// Stretches on one screen are joined (the tracker cuts them every few minutes) and carry their length.
+export const PAGE_NAMES = { crm: 'CRM', property: 'Properties', myprops: 'Properties', mylistings: 'My listings', match: 'Match', myday: 'My Day',
+  messages: 'Messages', attendance: 'Attendance', team: 'Team & access', activity: 'Team activity', finance: 'Finance', track: 'Shoot & Media' };
+const OPENED = { lead: 'Opened lead', property: 'Opened property', ad: 'Opened Meta ad lead', listing: 'Opened listing', thread: 'Opened conversation', task: 'Opened task' };
+const strip = s => plain(s).replace(/\s+/g, ' ').trim();
+function actionLine(e) {
+  const on = e.fn ? ` · ${e.fn}` : '', x = strip(e.x || '');
+  const withX = (head) => head + on + (x ? ` — ${x}` : '');
+  switch (e.a) {
+    case 'note': return { text: 'Updated notes' + on, detail: x ? `“${x}”` : '' };
+    case 'call': return { text: 'Clicked Call' + on };
+    case 'wa': return { text: 'Opened WhatsApp' + on };
+    case 'h:visit': return { text: (x || 'Site visit') + on };
+    case 'h:stage': return { text: 'Stage changed' + on, detail: x };
+    case 'h:followup': return { text: 'Follow-up set' + on, detail: x };
+    case 'h:followed-up': return { text: 'Follow-up done' + on, detail: x };
+    case 'h:followup-removed': return { text: 'Follow-up removed' + on };
+    case 'h:agent': return { text: 'Agent changed' + on, detail: x };
+    case 'h:field': return { text: 'Lead details edited' + on, detail: x };
+    case 'h:created': return { text: 'Lead added' + on, detail: x };
+    case 'visit-confirm-sent': return { text: 'Site visit confirmation ' + (x || 'sent') };
+    case 'ad-take': return { text: 'Took a lead (Meta ads)' + on };
+    case 'ad-work': return { text: 'Updated Meta lead' + on, detail: x };
+    case 'ad-assign': return { text: 'Assigned Meta lead' + on, detail: x };
+    case 'ad-bulk': return { text: 'Bulk update of Meta leads', detail: x };
+    case 'ad-brief': return { text: 'Asked for an AI brief' + on };
+    default: return { text: withX(actionWords(e.a)) };
+  }
+}
+export function logLines(events = []) {
+  const ev = events.filter(Boolean).slice().sort((a, b) => a.t - b.t);
+  const out = [];
+  let last = null;            // the open screen line, to join split stretches into
+  for (let i = 0; i < ev.length; i++) {
+    const e = ev[i];
+    if (e.k === 'p') { out.push({ t: e.t, kind: 'page', text: `Opened ${PAGE_NAMES[e.p] || e.p} on ${e.d === 'phone' ? 'the phone' : 'a computer'}` }); last = null; continue; }
+    if (e.k === 's') {
+      const key = `${e.p}/${e.v || ''}|${e.ft || ''}:${e.fi || ''}|${e.a ? 'a' : 'i'}`;
+      if (last && last.key === key && e.t - last.end < 90000) { last.end = Math.max(last.end, e.e || e.t); last.ms += (e.a || 0) + (e.i || 0); continue; }
+      const idle = !e.a;
+      const prevFocus = last && last.fi;
+      let text;
+      if (idle) text = 'Left the screen untouched' + (e.fn ? ` · ${e.fn}` : '');
+      else if (e.fi && e.fi !== prevFocus) text = `${OPENED[e.ft] || 'Opened'} ${e.fn || e.fi}`;
+      else if (e.fi) text = `Back on ${e.fn || e.fi}`;
+      else text = `On ${e.vl || PAGE_NAMES[e.p] || e.v || e.p}`;
+      last = { kind: idle ? 'idle' : e.fi ? 'open' : 'screen', key, t: e.t, end: e.e || e.t, ms: (e.a || 0) + (e.i || 0), fi: e.fi || null, text, ft: e.ft, fn: e.fn };
+      out.push(last);
+      continue;
+    }
+    if (e.k === 'c') {
+      // A Call/WhatsApp tap is said once, by the action that came with it.
+      if ((e.x === 'tel' || e.x === 'wa') && ev.some(o => o.k === 'e' && (o.a === 'call' || o.a === 'wa') && Math.abs(o.t - e.t) < 3000)) continue;
+      // A tap on a lead's row followed at once by that lead opening: the opening says it.
+      const nxt = ev.slice(i + 1, i + 4).find(o => o.k === 's' && o.fi);
+      if (nxt && nxt.t - e.t < 3000 && nxt.fn && String(e.l || '').startsWith(nxt.fn)) continue;
+      const on = e.fn ? ` · ${e.fn}` : '';
+      const text = e.x === 'pick' ? `Picked ${e.l}` : e.x === 'key' ? `Pressed Enter — ${String(e.l).replace(/ \(Enter\)$/, '')}`
+        : e.x === 'copy' ? `${e.l}${on}` : e.x === 'nav' ? `Menu → ${e.l}` : e.x === 'tab' ? `Opened tab “${e.l}”${on}` : `Clicked “${e.l}”${on}`;
+      out.push({ t: e.t, kind: 'tap', text });
+      continue;
+    }
+    if (e.k === 'e') { const a = actionLine(e); out.push({ t: e.t, kind: 'action', touch: isTouch(e.a), a: e.a, text: a.text, detail: a.detail || '' }); }
+  }
+  return out.map(({ key, end, ...r }) => (r.ms != null ? { ...r, ms: r.ms } : r));
+}
+
 // ── The day as a story, for the person view ──
 // Consecutive stretches on the same screen (the tracker splits them every few minutes) are joined;
 // a run of taps on one screen is one line with the labels.

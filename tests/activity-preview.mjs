@@ -101,7 +101,7 @@ try {
   // ── Thirumal reviews ──
   for (const [vp, tag] of [[{ width: 1440, height: 1000 }, 'desktop'], [{ width: 390, height: 844 }, 'phone']]) {
     const { page, ctx } = await S.as('thirumal', { viewport: vp, touch: tag === 'phone' });
-    await page.goto(S.BASE + '/activity.html');
+    await page.goto(S.BASE + '/activity.html?day=' + day);   // before 11 am the page opens on yesterday
     const rows = await S.until(() => page.evaluate(() => document.querySelectorAll('#peopleTable tr[data-uid]').length), 20000);
     ok(`${tag}: the board lists the whole team`, rows === 5, rows);
     if (tag === 'desktop') {
@@ -119,17 +119,18 @@ try {
     }
     await page.screenshot({ path: join(OUT, `activity-board-${tag}.png`), fullPage: true });
     await page.click('#peopleTable tr[data-uid="u_rameez"] .ac-open');
-    const tl = await S.until(() => page.evaluate(() => document.querySelectorAll('#timeline li').length), 20000);
-    ok(`${tag}: Rameez’s day opens with a timeline`, tl > 3, tl);
+    const tl = await S.until(() => page.evaluate(() => document.querySelectorAll('#plog li').length), 20000);
+    ok(`${tag}: Rameez’s day opens with the activity log`, tl > 3, tl);
     const body = await page.evaluate(() => document.getElementById('pBody').textContent.replace(/\s+/g, ' '));
-    ok(`${tag}: …the note and follow-up are in it, with the lead`, /Added a note/.test(body) && /Set a follow-up/.test(body) && /Priya Venkatesh/.test(body), body.slice(0, 400));
+    ok(`${tag}: …the note and follow-up are in it, with the lead`, /Updated notes · Priya Venkatesh/.test(body) && /Follow-up set · Priya Venkatesh/.test(body), body.slice(0, 400));
     ok(`${tag}: …observations each say what to do`, /Observations and what to do/.test(body));
     ok(`${tag}: …his plan: follow-ups and today’s site visit`, /Site visits this day/.test(body) && /Mohammed Irfan/.test(body), body.match(/Their day’s plan.{0,300}/));
     ok(`${tag}: the URL holds the person`, new URL(page.url()).searchParams.get('uid') === 'u_rameez');
-    const shown = await page.evaluate(() => [...document.querySelectorAll('#timeline li')].filter(li => getComputedStyle(li).display !== 'none' && !li.classList.contains('ac-hr')).every(li => li.dataset.k === 'work' || li.dataset.k === 'gap'));
-    ok(`${tag}: the timeline opens on work done and gaps`, shown);
+    await page.click('[data-for="plog"] [data-lf="work"]');
+    const shown = await page.evaluate(() => [...document.querySelectorAll('#plog li')].filter(li => getComputedStyle(li).display !== 'none' && !li.classList.contains('ac-hr')).every(li => li.dataset.k === 'work'));
+    ok(`${tag}: the log’s Work done filter shows only work done`, shown);
+    await page.click('[data-for="plog"] [data-lf="all"]');
     ok(`${tag}: the day strip is drawn`, await page.evaluate(() => document.querySelectorAll('.ac-strip-b span').length > 0));
-    await page.click('[data-tl="all"]');
     await page.screenshot({ path: join(OUT, `activity-person-${tag}.png`), fullPage: true });
     await page.goBack();
     ok(`${tag}: Back returns to the team`, !!await S.until(() => page.evaluate(() => !document.getElementById('teamView').hidden && document.getElementById('personView').hidden), 8000));
