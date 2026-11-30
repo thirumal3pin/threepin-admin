@@ -342,7 +342,7 @@ try {
     for (const w of want) { const i = plog.findIndex((t, k) => k > pos && t.includes(w)); if (i < 0) missing.push(w); else pos = i; }
     ok('LOG-02', 'A person’s activity log reads: opened CRM → opened the lead → notes → Call → site visit → confirmation, in that order', !missing.length, { missing, plog: plog.slice(0, 25) });
     ok('LOG-03', 'The log says how long the lead was open', plog.some(t => t.includes('Opened lead ' + KAVYA_LEAD) && /\d+(s|m)\s*$/.test(t)), plog.filter(t => t.includes('Opened lead')));
-    ok('LOG-04', 'Call is said once (not as a tap and a call)', plog.filter(t => /Call/.test(t) && t.includes(KAVYA_LEAD)).length === 1, plog.filter(t => /Call/.test(t)));
+    ok('LOG-04', 'Call is said once (not as a tap and a call)', plog.filter(t => /Clicked Call|Call ·/.test(t) && t.includes(KAVYA_LEAD)).length === 1, plog.filter(t => /Clicked Call|Call ·/.test(t)));
     await page.click('[data-for="plog"] [data-lf="clicks"]');
     const onlyTaps = await page.evaluate(() => [...document.querySelectorAll('#plog li:not(.ac-hr)')].filter(li => getComputedStyle(li).display !== 'none').every(li => li.dataset.k === 'clicks'));
     ok('LOG-05', 'The Clicks filter shows only clicks', onlyTaps);

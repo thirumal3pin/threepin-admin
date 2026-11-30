@@ -77,6 +77,7 @@ try {
   {
     const { page, ctx } = await S.as('swami', { viewport: { width: 1366, height: 900 } });
     await page.goto(S.BASE + '/dashboard.html');
+    await S.until(() => page.evaluate(() => !!window.PinActivity), 30000);
     await S.until(() => page.evaluate(() => typeof openDetail === 'function' && typeof properties !== 'undefined' && properties.some(p => p.id === 'ANN010')), 20000);
     await wait(5000);
     await page.evaluate(() => openDetail('ANN010'));
