@@ -9,11 +9,11 @@
 // the asker, visit alerts addressed to them, their leads (three queries, as the CRM's agent mode),
 // and, for an agent, their own copy of the properties.
 import { $, esc, lc, api, db, auth, isShutdown, whenSignedIn, watchMyView, directory, nameOf, when, ago, untilWords, toast, decideSheet, busy, approvalDefaults, codeLine } from '../shared-assets/agent-client.js';
-import { collection, query, where, onSnapshot, orderBy, limit } from "../shared-assets/fs-metered.js";
+import { collection, query, where, onSnapshot, orderBy, limit, doc } from "../shared-assets/fs-metered.js";
 import { leadViews } from '../shared-assets/lead-views-client.js';
 import { canWorkLead, codeKey } from '../shared-assets/agent-access.js';
 import { renderMatches, matchCounts } from '../shared-assets/agent-matches.js';
-import { openCampaignReply, replyNeedsPerson, campaignReplyMeta, replyCallAt, callAtText } from '../crm-assets/leadAttention.js';
+import { openCampaignReply, replyNeedsPerson, campaignReplyMeta, replyCallAt, callAtText, computeAttention, SEVERITY_RANK } from '../crm-assets/leadAttention.js';
 import { visKey, assigneesOf, dueBucket } from '../shared-assets/task-model.js';
 
 const me = await whenSignedIn();
@@ -145,6 +145,9 @@ function watchAll() {
       : query(collection(db, 'tasks'), where('visibleTo', 'array-contains', visKey(T, me.email)));
     live(taskQ, 'tasks', s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })).filter(t => assigneesOf(t).includes(lc(me.email))); });
   } else { S.loaded.threads = true; S.loaded.tasks = true; }
+  // The pipeline's columns — the attention rules (crm-assets/leadAttention.js) read a lead's stage
+  // through them. One document, live.
+  if (!S.stagesWatch) { S.stagesWatch = true; onSnapshot(doc(db, 'pipelines', T), snap => { S.stages = (snap.exists() && snap.data().stages) || []; render(); }, err => { if (!isShutdown(err)) console.error('My Day pipeline:', err); S.stages = []; render(); }); }
   // Access shared with them, for "Ending soon".
   live(query(collection(db, 'grants'), where('tenantId', '==', T), where('agentEmail', '==', subject)), 'grants', s => { S.grants = s.docs.map(d => ({ ...d.data(), id: d.id })); });
   // Their properties' codes (for "new enquiries on my properties").
@@ -372,12 +375,12 @@ function render() {
     visits.push({ at: a.at || a.createdAt, ic: a.kind === 'cancelled' ? 'red' : 'brand', html: collabHtml(a), done: a.kind === 'done' || a.kind === 'cancelled' });
   });
   visits.sort((a, b) => (a.at || 0) - (b.at || 0));
-  // Coming up (the next 7 days): visits of mine, and colleagues' visits on my properties — a visit
+  // Coming up (the next 30 days): visits of mine, and colleagues' visits on my properties — a visit
   // booked for tomorrow is seen today, not tomorrow morning.
   const soon = [
-    ...workable.filter(l => l.siteVisitAt > eod && l.siteVisitAt <= eod + 7 * DAY && l.siteVisitStatus !== 'cancelled')
+    ...workable.filter(l => l.siteVisitAt > eod && l.siteVisitAt <= eod + 30 * DAY && l.siteVisitStatus !== 'cancelled')
       .map(l => ({ at: l.siteVisitAt, ic: 'blue', html: `<a class="bd" href="${leadLink(l.id)}"><b>${esc(l.name || 'Client')}</b><small>${esc(when(l.siteVisitAt))}${l.siteVisitProperty ? ' · ' + esc(S.names.get(String(l.siteVisitProperty).toLowerCase()) || l.siteVisitProperty) : ''}</small></a>` })),
-    ...S.alerts.filter(a => a.at > eod && a.at <= eod + 7 * DAY && a.kind !== 'cancelled').map(a => ({ at: a.at, ic: 'brand', html: collabHtml(a) })),
+    ...S.alerts.filter(a => a.at > eod && a.at <= eod + 30 * DAY && a.kind !== 'cancelled').map(a => ({ at: a.at, ic: 'brand', html: collabHtml(a) })),
   ].sort((a, b) => a.at - b.at);
   // ── The clients and deals waiting on me (owner, 30 Nov 2026: My Day is client work; the team's
   // tasks, meetings and @asks are My Tasks). Every item has ONE row here, never two. ──
@@ -391,7 +394,7 @@ function render() {
   const replyIds = new Set(replies.map(x => x.l.id));
   // Calls due: only leads the person works (not ones they can merely read). Overdue as the CRM counts
   // it: past its time, not past midnight. The follow-up a campaign reply set is that reply's row.
-  const follow = workable.filter(l => l.followUpAt && l.followUpAt <= eod && !closed(l) && !visitIds.has(l.id) && !(l.followUpBy === 'campaign' && replyIds.has(l.id))).sort((a, b) => a.followUpAt - b.followUpAt);
+  const follow = workable.filter(l => l.followUpAt && l.followUpAt <= eod + DAY && l.followUpAt >= sod - 30 * DAY && !closed(l) && !visitIds.has(l.id) && !(l.followUpBy === 'campaign' && replyIds.has(l.id))).sort((a, b) => a.followUpAt - b.followUpAt);
   // Meta ad leads waiting on me (the ad sheets, worked out on the server — api/_meta-leads.js my-day):
   // a follow-up due today or overdue is a call, one nobody has contacted is a new lead. Someone who is
   // already one of my CRM leads is that lead's row, not a second one (matched by phone).
@@ -401,13 +404,68 @@ function render() {
   const adWhat = x => 'Meta ad lead' + (x.c ? ' · ' + x.c : '');
   ads.filter(x => x.kind === 'due').forEach(x => follow.push({ ...adLead(x), followUpAt: x.at || (x.st === 'overdue' ? sod - 1 : eod - 1), followUpNote: adWhat(x) }));
   follow.sort((a, b) => a.followUpAt - b.followUpAt);
-  const overdue = follow.filter(l => l.followUpAt < now).length;
+  // ── What needs me, and in what order (owner, 30 Nov 2026) ──
+  // "Today, yesterday and tomorrow are important — I cannot miss my current clients … first focus on
+  // whom I should do immediately, so there are no future backlogs", then "make it 30: overall, which
+  // needs attention, escalations, site visits pending, who expects a call from us, send more details,
+  // etc.; the last will be old leads which are overdue and worth a call".
+  // When (by the follow-up date):
+  //   y   missed yesterday — about to turn into backlog      t   due today
+  //   n   no date due, but it needs a person now (the CRM's attention rules, last 30 days)
+  //   tm  due tomorrow — one line, to get ahead               old overdue 2–30 days — the backlog, last
+  // What (the group, in the owner's order):
+  //   1 escalations  2 site visits pending  3 expecting our call  4 send more details  5 everything else
+  const winOf = at => at < sod - DAY ? 'old' : at < sod ? 'y' : at <= eod ? 't' : 'tm';
+  // Needs a person: the rule book the bell and the board use (crm-assets/leadAttention.js) — only the
+  // reasons the owner named (escalations, visits, a call they expect, details owed, deals going quiet),
+  // each dated, none older than 30 days. Not the follow-up itself (its date places it), not a campaign
+  // reply (its own row). A reason from yesterday or today is DO NOW; an older one is backlog — on live
+  // data (30 Nov) the office's default login had 832 reasons, most weeks old: counted all as "now",
+  // nothing would be.
+  const ESC = new Set(['escalated', 'flagged', 'waiting_for_team', 'window_closing', 'promise_overdue', 'visit_declined', 'signal:needs_human']);
+  const VISITK = new Set(['visit_outcome', 'visit_unscheduled', 'signal:site_visit']);
+  const KEEP = new Set([...ESC, ...VISITK, 'team_owes', 'details_owed', 'feedback_due', 'negotiation_stalled', 'sourcing_stale', 'hold_due',
+    'signal:wants_contact', 'signal:details_request', 'signal:ready_to_close', 'signal:team_promise']);
+  const attOf = new Map(), freshAtt = new Set();
+  if (S.stages) workable.forEach(l => {
+    if (closed(l) || visitIds.has(l.id) || replyIds.has(l.id)) return;
+    let list = [];
+    try { list = computeAttention(l, { now, stages: S.stages }); } catch (e) { list = []; }
+    list = list.filter(a => !a.info && KEEP.has(a.key) && a.at != null && a.at >= sod - 30 * DAY);
+    if (!list.length) return;
+    attOf.set(l.id, list);
+    if (list.some(a => a.at >= sod - DAY)) freshAtt.add(l.id);
+  });
+  const CALLBACK = /\b(?:call\s*(?:me\s*)?back|get\s*back|call\s*me|callback|ring\s*back|contact\s*(?:me|him|her|them)|asked\s*(?:to|for\s*a)\s*call|wants?\s*a\s*call)\b/i;
+  const groupOf = l => {
+    if (l._ad) return 3;
+    const att = attOf.get(l.id) || [];
+    const has = set => att.some(a => set.has(a.key));
+    const st = String(l.stageId || '').toLowerCase();
+    if (has(ESC)) return 1;
+    if (has(VISITK) || /visit_pending|site_visit|visit[\s_-]*plan/.test(st) || (l.siteVisitAt > now && l.siteVisitStatus !== 'cancelled' && l.siteVisitStatus !== 'done')) return 2;
+    if (att.some(a => a.key === 'team_owes') || l.followUpBy === 'campaign' || CALLBACK.test(String(l.followUpNote || '') + ' ' + String((l.lastNote || {}).text || '') + ' ' + (l.tt && typeof l.tt.latestAsk === 'string' ? l.tt.latestAsk : ''))) return 3;
+    if (att.some(a => a.key === 'details_owed') || /send_details|send[\s_-]*more|more[\s_-]*details/.test(st)) return 4;
+    return 5;
+  };
+  const GROUPS = { 1: 'Escalations — needs a person now', 2: 'Site visits — confirm, fix a time, record it', 3: 'Expecting our call', 4: 'Send more details', 5: 'Other follow-ups and check-ins' };
+  // One row per lead: by its follow-up date — but anything that needs a person is done now, whatever
+  // the date says (an escalated lead with a follow-up next week is not next week's).
+  const followIds = new Set(follow.map(l => l.id));
+  const items = [
+    ...follow.map(l => { const w0 = winOf(l.followUpAt); return { l, g: groupOf(l), w: freshAtt.has(l.id) && (w0 === 'tm' || w0 === 'old') ? 'n' : w0, at: l.followUpAt }; }),
+    ...workable.filter(l => attOf.has(l.id) && !followIds.has(l.id)).map(l => ({ l, g: groupOf(l), w: freshAtt.has(l.id) ? 'n' : 'old', at: attOf.get(l.id)[0].at || now })),
+  ];
+  const rItems = replies.map(x => ({ ...x, reply: true, g: 3, w: 't', at: replyCallAt(x.r, now) || x.r.at }));
+  const nWin = w => items.filter(i => i.w === w).length;
+  const nY = nWin('y'), nT = nWin('t'), nN = nWin('n'), nTm = nWin('tm'), nOld = nWin('old');
+  const overdue = nY;   // what makes the Calls tile red: yesterday's misses
   // New leads to contact: still in New, nobody on the team has done anything with them yet (the
-  // dashboard's rule — an assignment or the bot moving them does not count as a call), and in the
-  // last 7 days, when speed matters. Older ones are the Leads board's backlog.
-  const callIds = new Set(follow.map(l => l.id));
+  // dashboard's rule — an assignment or the bot moving them does not count as a call), in the last
+  // 30 days (owner: "make it 30"). Older ones are the Leads board's backlog.
+  const callIds = new Set(items.map(i => i.l.id));
   const untouched = l => l.lastActionType ? l.lastActionType === 'created' : (l.updatedAt || 0) <= (l.createdAt || 0);
-  const newLeads = workable.filter(l => /^new$/i.test(String(l.stageId || '')) && untouched(l) && (l.createdAt || 0) >= now - 7 * DAY
+  const newLeads = workable.filter(l => /^new$/i.test(String(l.stageId || '')) && untouched(l) && (l.createdAt || 0) >= now - 30 * DAY
     && !callIds.has(l.id) && !visitIds.has(l.id) && !replyIds.has(l.id));
   ads.filter(x => x.kind === 'new').forEach(x => newLeads.push({ ...adLead(x), createdAt: x.at || now, propertyInterest: adWhat(x) }));
   newLeads.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -450,16 +508,16 @@ function render() {
   // once its data is in (a 0 that later turns into 3 is a small lie); a 0 is greyed, so the eye goes
   // to what is waiting. Each tile's small line adds up to its number. ──
   // Which tile a chip belongs to: with a tile on, row 2 is that tile's own slices.
-  const PARENT = { overdue: 'calls', later: 'calls', replies: 'calls', stale: 'new', newtoday: 'new', soon: 'visits', reqs: 'approve', listq: 'approve' };
+  const PARENT = { yday: 'calls', today: 'calls', attn: 'calls', tmrw: 'calls', older: 'calls', replies: 'calls', stale: 'new', newtoday: 'new', soon: 'visits', reqs: 'approve', listq: 'approve' };
   const tileOn = PARENT[view] || view;
   const short = t => { const m = Math.max(1, Math.round((now - t) / 60000)); return m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
   const T = (key, n, label, sub, ready, cls = '') => `<button type="button" class="tile ${cls}${ready && !n ? ' zero' : ''}" data-view="${key}" aria-pressed="${tileOn === key}"><b>${ready ? n : '–'}</b><span class="l">${label}</span><small>${ready ? sub : 'Loading…'}</small></button>`;
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
-  const later = follow.length - overdue;
+  const doNow = nY + nT + nN + replies.length;
   const tiles = [
-    T('calls', follow.length + replies.length, 'Calls due', [overdue ? overdue + ' overdue' : '', later ? later + ' later' : '', replies.length ? plural(replies.length, 'reply', 'replies') : ''].filter(Boolean).join(' · ') || 'none due', leadsLoaded, overdue ? 'hot' : ''),
+    T('calls', doNow, 'Calls due', [nY ? nY + ' yesterday' : '', nT ? nT + ' today' : '', nN ? nN + ' urgent' : '', replies.length ? plural(replies.length, 'reply', 'replies') : ''].filter(Boolean).join(' · ') || (nTm ? nTm + ' tomorrow' : 'none due'), leadsLoaded, nY ? 'hot' : ''),
     T('new', newLeads.length, 'New leads to contact', stale ? `${stale} over a day` : newLeads.length ? 'all from today' : 'all contacted', leadsLoaded, stale ? 'warn' : ''),
-    T('visits', visits.length, 'Site visits today', [toUpdate ? toUpdate + ' to update' : '', nextVisit ? 'next ' + esc(new Date(nextVisit.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).replace(':00', '')) : ''].filter(Boolean).join(' · ') || (visits.length ? 'all done' : soon.length ? `${soon.length} in 7 days` : 'none booked'), leadsLoaded, toUpdate ? 'warn' : ''),
+    T('visits', visits.length, 'Site visits today', [toUpdate ? toUpdate + ' to update' : '', nextVisit ? 'next ' + esc(new Date(nextVisit.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).replace(':00', '')) : ''].filter(Boolean).join(' · ') || (visits.length ? 'all done' : soon.length ? `${soon.length} in 30 days` : 'none booked'), leadsLoaded, toUpdate ? 'warn' : ''),
     asksAndApproves ? T('approve', approveN, 'Approvals waiting', oldestAsk ? 'oldest ' + short(oldestAsk) : 'nothing waiting', !!ld('approve'), approveN ? 'warn' : '') : '',
     own ? T('messages', unread.length, 'Messages to answer', unread.length ? 'from ' + plural(new Set(unread.map(t => t.lastBy)).size, 'person', 'people') : 'all read', ld('threads') === true || ld('threads') === 'error') : '',
     // The bridge to My Tasks: the team's work, counted here but listed there (a link, not a filter).
@@ -468,12 +526,12 @@ function render() {
 
   // ── Row 2: under All, only the slices that are on me; with a tile on, that tile's own slices (its
   // first chip is the whole tile). A chip shows only while it has something (or while it is on). ──
-  const allN = follow.length + replies.length + visits.length + newLeads.length + (asksAndApproves ? approveN : 0) + (own ? unread.length : 0);
+  const allN = doNow + visits.length + newLeads.length + (asksAndApproves ? approveN : 0) + (own ? unread.length : 0);
   const CHIPS = {
-    all: [['all', 'All', allN], ['overdue', 'Overdue calls', overdue], ['replies', 'Campaign replies', replies.length], ['stale', 'Not contacted 1 day+', stale], ['later', 'Calls later today', later]],
-    calls: [['calls', 'All calls', follow.length + replies.length], ['overdue', 'Overdue', overdue], ['later', 'Later today', later], ['replies', 'Campaign replies', replies.length]],
+    all: [['all', 'All', allN], ['yday', 'Missed yesterday', nY], ['attn', 'Needs attention', nN], ['replies', 'Campaign replies', replies.length], ['stale', 'Not contacted 1 day+', stale], ['tmrw', 'Due tomorrow', nTm], ['older', 'Older overdue', nOld]],
+    calls: [['calls', 'Do now', doNow], ['yday', 'Yesterday', nY], ['today', 'Today', nT], ['attn', 'Needs attention', nN], ['replies', 'Campaign replies', replies.length], ['tmrw', 'Tomorrow', nTm], ['older', 'Older overdue', nOld]],
     new: [['new', 'All new', newLeads.length], ['stale', 'Waiting 1 day+', stale], ['newtoday', 'Came in today', newLeads.length - stale]],
-    visits: [['visits', 'Today', visits.length], ['soon', 'Next 7 days', soon.length]],
+    visits: [['visits', 'Today', visits.length], ['soon', 'Next 30 days', soon.length]],
     approve: [['approve', 'All', approveN], ...(toDecide.length && listingQ.length + propsAdded.length ? [['reqs', 'Access requests', toDecide.length], ['listq', 'New listings', listingQ.length + propsAdded.length]] : [])],
     messages: [['messages', 'All', unread.length]],
   }[tileOn] || [];
@@ -497,38 +555,43 @@ function render() {
   //   3 asked us to call back / get in touch: campaign replies, "call me back" in the note, ad leads due
   //   4 every other follow-up
   // Late before on time inside each group, then by time. Campaign replies are rows of group 3, not a
-  // list of their own — one list, worked top to bottom. A chip narrows it (overdue, later, replies).
-  const CALLBACK = /\b(?:call\s*(?:me\s*)?back|get\s*back|call\s*me|callback|ring\s*back|contact\s*(?:me|him|her|them)|asked\s*(?:to|for\s*a)\s*call|wants?\s*a\s*call)\b/i;
-  const groupOf = l => {
-    if (l._ad) return 3;
-    const st = String(l.stageId || '').toLowerCase();
-    if (/visit_pending|site_visit|visit[\s_-]*plan/.test(st) || (l.siteVisitAt > now && l.siteVisitStatus !== 'cancelled' && l.siteVisitStatus !== 'done')) return 1;
-    if (/send_details|send[\s_-]*more|more[\s_-]*details/.test(st)) return 2;
-    if (l.followUpBy === 'campaign' || CALLBACK.test(String(l.followUpNote || '') + ' ' + String((l.lastNote || {}).text || '') + ' ' + (l.tt && typeof l.tt.latestAsk === 'string' ? l.tt.latestAsk : ''))) return 3;
-    return 4;
-  };
-  const GROUPS = { 1: 'Site visit planned — confirm it', 2: 'Send more details', 3: 'Asked us to call back', 4: 'Other follow-ups' };
-  const callItems = [
-    ...(view === 'replies' ? [] : (view === 'overdue' ? follow.filter(l => l.followUpAt < now) : view === 'later' ? follow.filter(l => l.followUpAt >= now) : follow)
-      .map(l => ({ l, g: groupOf(l), late: l.followUpAt < now, at: l.followUpAt })) ),
-    ...(view === 'overdue' || view === 'later' ? [] : replies.map(x => ({ ...x, reply: true, g: 3, late: false, at: replyCallAt(x.r, now) || x.r.at }))),
-  ].sort((a, b) => (a.g - b.g) || (b.late - a.late) || ((a.at || 0) - (b.at || 0)));
-  const calls = callItems;
+  // list of their own — one list, worked top to bottom. A chip narrows it (yesterday, today, tomorrow…).
+  const WRANK = { y: 0, n: 1, t: 2 };
+  const byPriority = (a, b) => (a.g - b.g) || ((WRANK[a.w] ?? 3) - (WRANK[b.w] ?? 3)) || ((a.at || 0) - (b.at || 0));
+  const pick = { calls: ['y', 't', 'n', 'r'], all: ['y', 't', 'n', 'r'], yday: ['y'], today: ['t', 'r'], attn: ['n'], tmrw: ['tm'], older: ['old'], replies: ['r'] }[view] || ['y', 't', 'n', 'r'];
+  const nowItems = [...items.filter(i => pick.includes(i.w) && ['y', 't', 'n'].includes(i.w)), ...(pick.includes('r') ? rItems : [])].sort(byPriority);
+  const tmItems = view === 'tmrw' ? items.filter(i => i.w === 'tm').sort(byPriority) : [];
+  const oldItems = view === 'older' ? items.filter(i => i.w === 'old').sort((a, b) => b.at - a.at) : [];
+  const calls = view === 'tmrw' ? tmItems : view === 'older' ? oldItems : nowItems;
+  const daysAgo = at => Math.max(1, Math.round((sod - startOfDay(at)) / DAY));
   const callRow = it => it.reply
     ? (() => { const at = replyCallAt(it.r, now); return leadRow(it.l, 'brand', 'fa-brands fa-whatsapp', `<span class="tag brand">Campaign reply</span> ${esc(it.meta.label(it.r))}${it.r.text ? ' · “' + esc(String(it.r.text).slice(0, 90)) + '”' : ''} · ${at ? '<span class="tag wait">Call at ' + esc(callAtText(at, now)) + '</span>' : esc(ago(it.r.at))}</small><small class="next">Next: ${esc(it.meta.next)}`, true); })()
-    : leadRow(it.l, it.late ? 'red' : '', 'fa-regular fa-bell', `${it.late ? '<span class="tag red">Overdue</span> ' : ''}${esc(when(it.l.followUpAt))}${it.l.followUpNote ? ' · ' + esc(it.l.followUpNote) : ''}`, true);
-  const shownCalls = callItems.slice(0, 40);
-  const callsHtml = shownCalls.map((it, i) => (i === 0 || shownCalls[i - 1].g !== it.g ? `<div class="grp-h">${GROUPS[it.g]} <span>${callItems.filter(x => x.g === it.g).length}</span></div>` : '') + callRow(it)).join('');
-  B.push(['s-follow', ['calls', 'overdue', 'later', 'replies'], section(view === 'overdue' ? 'Overdue calls' : view === 'later' ? 'Calls later today' : view === 'replies' ? 'Campaign replies' : 'Calls due', calls.length,
-    !leadsLoaded ? loading() : calls.length ? callsHtml
-      + (calls.length > 40 ? `<div class="empty"><a href="crm.html?nav=followups">All ${calls.length} in Follow-ups</a></div>` : '') : empty('fa-regular fa-face-smile', view === 'replies' ? 'No campaign replies waiting.' : 'No calls due. Nice.'), { hot: overdue > 0 || replies.length > 0, more: '<a class="more" href="crm.html?nav=followups">All follow-ups</a>' })]);
+    : (() => {
+      const a = (attOf.get(it.l.id) || [])[0];
+      const why = a ? `<span class="tag ${SEVERITY_RANK[a.severity] >= 2 ? 'red' : 'wait'}">${esc(a.label)}</span>${a.detail ? ' ' + esc(a.detail) : ''}` : '';
+      const due = it.l.followUpAt ? `${it.w === 'y' ? '<span class="tag red">Missed yesterday</span> ' : it.w === 'old' ? `<span class="tag red">${daysAgo(it.at)} days overdue</span> ` : it.w === 't' && it.at < now ? '<span class="tag wait">Late</span> ' : it.w === 'tm' ? '<span class="tag blue">Tomorrow</span> ' : ''}${esc(when(it.l.followUpAt))}${it.l.followUpNote ? ' · ' + esc(it.l.followUpNote) : ''}` : '';
+      return leadRow(it.l, it.w === 'y' || it.w === 'old' || (a && SEVERITY_RANK[a.severity] >= 3) ? 'red' : '', a && it.g === 1 ? 'fa-solid fa-triangle-exclamation' : 'fa-regular fa-bell',
+        [why, due].filter(Boolean).join(it.l.followUpAt && why ? '</small><small>' : ''), true);
+    })();
+  const grouped = list => list.slice(0, 40).map((it, i, arr) => (i === 0 || arr[i - 1].g !== it.g ? `<div class="grp-h">${GROUPS[it.g]} <span>${list.filter(x => x.g === it.g).length}</span></div>` : '') + callRow(it)).join('')
+    + (list.length > 40 ? `<div class="empty"><a href="crm.html?nav=followups">All ${list.length} in Follow-ups</a></div>` : '');
+  // Under All / Do now: the next two windows are one line each, a tap away (their chips).
+  const after = view === 'all' || view === 'calls'
+    ? (nTm ? `<button type="button" class="win-line" data-view="tmrw"><i class="fa-regular fa-calendar" aria-hidden="true"></i> <b>${nTm}</b> due tomorrow — get ahead <span aria-hidden="true">›</span></button>` : '')
+      + (nOld ? `<button type="button" class="win-line old" data-view="older"><i class="fa-regular fa-clock" aria-hidden="true"></i> <b>${nOld}</b> older overdue (30 days) — worth a call <span aria-hidden="true">›</span></button>` : '')
+    : '';
+  const title = { yday: 'Missed yesterday', today: 'Due today', attn: 'Needs attention', tmrw: 'Due tomorrow — get ahead', older: 'Older overdue — worth a call', replies: 'Campaign replies' }[view] || 'Calls due — do now';
+  B.push(['s-follow', ['calls', 'yday', 'today', 'attn', 'tmrw', 'older', 'replies'], section(title, calls.length,
+    !leadsLoaded ? loading() : (calls.length ? (view === 'older' ? calls.slice(0, 60).map(callRow).join('') + (calls.length > 60 ? `<div class="empty"><a href="crm.html?nav=followups">All ${calls.length} in Follow-ups</a></div>` : '') : grouped(calls))
+      : empty('fa-regular fa-face-smile', view === 'replies' ? 'No campaign replies waiting.' : view === 'tmrw' ? 'Nothing due tomorrow.' : view === 'older' ? 'No backlog. Well done.' : 'Nothing to call right now.')) + after,
+    { hot: nY > 0 || replies.length > 0, more: '<a class="more" href="crm.html?nav=followups">All follow-ups</a>' })]);
   const nl = view === 'stale' ? newLeads.filter(l => (l.createdAt || 0) < now - DAY) : view === 'newtoday' ? newLeads.filter(l => (l.createdAt || 0) >= now - DAY) : newLeads;
   B.push(['s-newleads', ['new', 'stale', 'newtoday'], section(view === 'stale' ? 'Not contacted for over a day' : view === 'newtoday' ? 'New leads that came in today' : 'New leads to contact', nl.length,
     !leadsLoaded ? loading() : nl.length ? nl.slice(0, 40).map(l => leadRow(l, (l.createdAt || 0) < now - DAY ? 'red' : 'green', 'fa-solid fa-user-plus', `${(l.createdAt || 0) < now - DAY ? '<span class="tag red">Waiting ' + esc(short(l.createdAt)) + '</span> ' : 'Came in ' + esc(ago(l.createdAt)) + ' · '}${esc(l.propertyInterest || l.source || '')}`, true)).join('')
-      : empty('fa-regular fa-circle-check', 'Every new lead from the last 7 days has been contacted.'), { hot: stale > 0, more: '<span class="more">last 7 days</span>' })]);
+      : empty('fa-regular fa-circle-check', 'Every new lead from the last 30 days has been contacted.'), { hot: stale > 0, more: '<span class="more">last 30 days</span>' })]);
   B.push(['s-visits', ['visits'], section('Site visits today', visits.length,
     !leadsLoaded ? loading() : visits.length ? visits.map(v => `<div class="item"${v.lead ? ` data-lead="${esc(v.lead.id)}" data-lead-name="${esc(v.lead.name || '')}"` : ''}><div class="ic ${v.ic}"><i class="fa-solid fa-location-dot"></i></div>${v.html}</div>`).join('') : empty('fa-regular fa-calendar', 'No site visits today.'))]);
-  if (soon.length || view === 'soon') B.push(['s-soon', ['soon', 'more'], section('Coming up (next 7 days)', soon.length, soon.length ? soon.map(v => `<div class="item"><div class="ic ${v.ic}"><i class="fa-regular fa-calendar"></i></div>${v.html}</div>`).join('') : empty('fa-regular fa-calendar', 'Nothing booked in the next 7 days.'))]);
+  if (soon.length || view === 'soon') B.push(['s-soon', ['soon', 'more'], section('Coming up (next 30 days)', soon.length, soon.length ? soon.map(v => `<div class="item"><div class="ic ${v.ic}"><i class="fa-regular fa-calendar"></i></div>${v.html}</div>`).join('') : empty('fa-regular fa-calendar', 'Nothing booked in the next 30 days.'))]);
   // Approvals: properties agents added and listings sent (an admin's own day), then requests.
   [...sel].forEach(id => { if (!toDecide.some(r => r.id === id)) sel.delete(id); });
   if (toDecide.length < 2 && !sel.size) selMode = false;
@@ -570,7 +633,7 @@ function render() {
   // then everything not urgent today (my requests, listings, buyers, enquiries for information, the
   // week's visits) in ONE closed group at the bottom, so "All N" is what is open on screen.
   // Tapping a tile still shows its "nothing here" line. Not yet loaded = shown.
-  const nOf = { 's-follow': leadsLoaded ? calls.length : 1, 's-visits': leadsLoaded ? visits.length : 1, 's-newleads': leadsLoaded ? nl.length : 1, 's-new': leadsLoaded ? fresh.length : 1,
+  const nOf = { 's-follow': leadsLoaded ? calls.length + (view === 'all' ? nTm + nOld : 0) : 1, 's-visits': leadsLoaded ? visits.length : 1, 's-newleads': leadsLoaded ? nl.length : 1, 's-new': leadsLoaded ? fresh.length : 1,
     's-approve': ld('approve') ? apRows.length : 1, 's-messages': ld('threads') ? unread.length : 1, 's-mine': ld('asked') ? mineAll.length : 1 };
   const isMore = ([, views]) => views.includes('more');
   const shownB = view === 'all' ? B.filter(x => !isMore(x) && nOf[x[0]] !== 0) : B.filter(([, views]) => views.includes(view));
@@ -580,7 +643,7 @@ function render() {
   if (view === 'all' && !shownB.length) html = `<div class="card" style="margin-top:14px">${empty('fa-regular fa-sun', 'Nothing is waiting on you right now. A good time to work the Leads board.')}</div>`;
   if (moreB.length) {
     const nMore = (soon.length) + myListings.length + ending.length + (asksAndApproves ? mineAll.length : 0) + (isAgent && own ? S.matches.length : 0) + fresh.length + subs.length;
-    const what = [myListings.length && 'my listings', ending.length && 'access ending', asksAndApproves && mineAll.length && (own ? 'my requests' : 'their requests'), isAgent && own && S.matches.length && 'buyers', fresh.length && 'new enquiries', soon.length && 'the week’s visits', subs.length && 'properties sent'].filter(Boolean);
+    const what = [myListings.length && 'my listings', ending.length && 'access ending', asksAndApproves && mineAll.length && (own ? 'my requests' : 'their requests'), isAgent && own && S.matches.length && 'buyers', fresh.length && 'new enquiries', soon.length && 'visits in 30 days', subs.length && 'properties sent'].filter(Boolean);
     html += `<details class="more-box" id="s-more"${moreOpen ? ' open' : ''}><summary><span class="t">Not urgent today</span> <span class="n">${nMore}</span><small>${esc(what.join(' · '))}</small></summary>${moreB.map(block).join('')}</details>`;
   }
   if (view !== 'all') html += (shownB.length ? '' : `<div class="card" style="margin-top:14px">${empty('fa-regular fa-circle-check', 'Nothing left here.')}</div>`)

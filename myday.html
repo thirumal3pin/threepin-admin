@@ -103,6 +103,12 @@
   .grp-h:first-child { border-top: 0; border-radius: 12px 12px 0 0; }
   .grp-h span { font-variant-numeric: tabular-nums; font-weight: 600; }
   .grp-h + .item { border-top: 0; }
+  /* Under the calls: tomorrow's and the backlog, one line each, a tap away. */
+  .win-line { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; border-top: 1px solid var(--border); background: transparent; font: inherit; font-size: 14px; color: var(--ink2); text-align: left; cursor: pointer; }
+  .win-line > span:last-child { margin-left: auto; color: var(--ink3); }
+  .win-line.old b { color: light-dark(#B42318, #FF9C9C); }
+  .win-line:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+  @media (hover: hover) { .win-line:hover { background: var(--bg2, transparent); } }
 </style>
 <link rel="stylesheet" href="shared-assets/theme.css">
 </head>

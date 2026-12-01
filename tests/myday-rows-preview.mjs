@@ -52,12 +52,11 @@ try {
   console.log('    counts', JSON.stringify(counts));
   // Calls: Priya (yesterday), Arjun (9 am), Sangeetha (6 pm) + Charan's campaign reply = 4; Mohammed's visit is not a call.
   const arjunLate = Date.now() > S.todayAt(9), sangLate = Date.now() > S.todayAt(18), late = 1 + arjunLate + sangLate;
-  ok('Calls due = 3 follow-ups + 1 campaign reply', counts.calls === '4', counts.calls);
-  ok(`…its line says ${late} overdue`, new RegExp(late + ' overdue').test(await tileSub('calls')), await tileSub('calls'));
+  ok('Calls due (do now) = Priya (missed yesterday) + Arjun and Sangeetha (today) + Charan’s reply', counts.calls === '4', counts.calls);
+  ok('…its line says 1 yesterday · 2 today · 1 reply', await tileSub('calls') === '1 yesterday · 2 today · 1 reply', await tileSub('calls'));
   ok('Site visits today = Mohammed + Kavya’s collaboration visit', counts.visits === '2', counts.visits);
-  ok('New leads to contact = Naveen, Nisha + Harish’s enquiry on his villa (not the 20-day-old one)', counts.new === '3', counts.new);
-  ok('…its line says 1 over a day', /^1 over a day$/.test(await tileSub('new')), await tileSub('new'));
-  ok('Calls line adds up to its number (overdue · later · reply)', await tileSub('calls') === [late + ' overdue', (3 - late) ? (3 - late) + ' later' : '', '1 reply'].filter(Boolean).join(' · '), await tileSub('calls'));
+  ok('New leads to contact (30 days) = Naveen, Nisha, Harish’s enquiry on his villa + the 20-day-old one', counts.new === '4', counts.new);
+  ok('…its line says 2 over a day', /^2 over a day$/.test(await tileSub('new')), await tileSub('new'));
   ok('Tiles run in money-at-risk order: calls, new leads, visits, approvals, messages', JSON.stringify(await page.$$eval('#stats [data-view]', b => b.map(x => x.dataset.view))) === '["calls","new","visits","approve","messages"]');
   ok('Header: greeting and date on one line, and what the page is', /Good \w+, Rameez/.test(await page.textContent('#hello')) && /· waiting on you/.test(await page.textContent('#hello')));
   ok('Approvals waiting = Kavya’s request on his villa', counts.approve === '1', counts.approve);
@@ -72,10 +71,10 @@ try {
   ok('The page never scrolls sideways', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const chips = await page.$$eval('#chips .mx-chip', b => b.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   console.log('    chips', JSON.stringify(chips));
-  ok('Row 2 has All with the total (4+2+3+1+2 = 12)', chips[0] === 'All 12', chips[0]);
-  ok('…and chips only for what has something in it', chips.some(c => c === 'Overdue calls ' + late) && chips.some(c => /^Campaign replies 1$/.test(c)) && chips.some(c => /^Not contacted 1 day\+ 1$/.test(c)) && !chips.some(c => / 0$/.test(c)), chips);
+  ok('Row 2 has All with the total (4+2+4+1+2 = 13)', chips[0] === 'All 13', chips[0]);
+  ok('…and chips only for what has something in it', chips.some(c => c === 'Missed yesterday 1') && chips.some(c => /^Campaign replies 1$/.test(c)) && chips.some(c => /^Not contacted 1 day\+ 2$/.test(c)) && !chips.some(c => / 0$/.test(c)), chips);
   ok('Not-urgent items are folded into one closed group at the bottom', await page.evaluate(() => { const d = document.querySelector('#sections details#s-more'); return !!d && !d.open && !!d.querySelector('#s-mine') && !!d.querySelector('#s-buyers') && !document.querySelector('#sections > #s-mine'); }));
-  ok('…All counts only the open work (12 = rows in the open blocks)', await page.evaluate(() => [...document.querySelectorAll('#sections > div[id] .item')].length) === 12, await page.evaluate(() => [...document.querySelectorAll('#sections > div[id] .item')].length));
+  ok('…All counts only the open work (13 = rows in the open blocks)', await page.evaluate(() => [...document.querySelectorAll('#sections > div[id] .item')].length) === 13, await page.evaluate(() => [...document.querySelectorAll('#sections > div[id] .item')].length));
   await page.screenshot({ path: join(OUT, 'myday-rows-phone.png') });
   await page.screenshot({ path: join(OUT, 'myday-rows-phone-full.png'), fullPage: true });
 
@@ -90,16 +89,16 @@ try {
   ok('…Charan’s reply says what he asked', /Asked for a call after “November offers”/.test(await page.textContent('#s-follow')), await page.textContent('#s-follow'));
   // Priority (owner, 30 Nov): asked to call back (Priya's note "Call back…", Charan's reply) before other follow-ups.
   const order = await page.$$eval('#s-follow .grp-h, #s-follow .item b', els => els.map(e => e.textContent.replace(/\s+\d+$/, '').trim()));
-  ok('…in priority groups: “Asked us to call back” (Priya, Charan) before “Other follow-ups” (Arjun, Sangeetha)', order.indexOf('Asked us to call back') === 0 && order.indexOf('Other follow-ups') > order.indexOf('Charan Campaign') && order.indexOf('Priya Venkatesh') < order.indexOf('Other follow-ups') && order.indexOf('Arjun Mehta') > order.indexOf('Other follow-ups'), JSON.stringify(order));
+  ok('…in priority groups: “Expecting our call” (Priya, Charan) before “Other follow-ups” (Arjun, Sangeetha)', order.indexOf('Expecting our call') === 0 && order.indexOf('Other follow-ups and check-ins') > order.indexOf('Charan Campaign') && order.indexOf('Priya Venkatesh') < order.indexOf('Other follow-ups and check-ins') && order.indexOf('Arjun Mehta') > order.indexOf('Other follow-ups and check-ins'), JSON.stringify(order));
   ok('…a “Show everything” chip appears', await page.isVisible('#chips .mx-chip.clear') && /Show everything/.test(await page.textContent('#chips .mx-chip.clear')));
-  ok('…and row 2 becomes the calls’ own slices', JSON.stringify(await page.$$eval('#chips .mx-chip:not(.clear)', b => b.map(x => x.textContent.replace(/\s+\d+$/, '').trim()))) === JSON.stringify(['All calls', 'Overdue', ...(sangLate ? [] : ['Later today']), 'Campaign replies']), await page.$$eval('#chips .mx-chip', b => b.map(x => x.textContent.trim())));
+  ok('…and row 2 becomes the calls’ own slices: Do now, Yesterday, Today, Campaign replies', JSON.stringify(await page.$$eval('#chips .mx-chip:not(.clear)', b => b.map(x => x.textContent.replace(/\s+\d+$/, '').trim()))) === JSON.stringify(['Do now', 'Yesterday', 'Today', 'Campaign replies']), await page.$$eval('#chips .mx-chip', b => b.map(x => x.textContent.trim())));
   await page.screenshot({ path: join(OUT, 'myday-rows-phone-calls.png') });
   // Tap the same tile again → everything.
   await page.click('#stats [data-view="calls"]');
   ok('Tap it again → everything is back', (await shown()).length >= 5 && !(await page.isVisible('#chips .mx-chip.clear')), await shown());
   // A chip: Overdue calls → only Priya.
-  await page.click('#chips [data-view="overdue"]');
-  ok('Chip “Overdue calls” → only the late ones', await page.$eval('#s-follow', (s, sl) => /Priya Venkatesh/.test(s.textContent) && /Sangeetha/.test(s.textContent) === sl, sangLate) && JSON.stringify(await shown()) === '["s-follow"]', await shown());
+  await page.click('#chips [data-view="yday"]');
+  ok('Chip “Missed yesterday” → only Priya, marked so', await page.$eval('#s-follow', s => /Priya Venkatesh/.test(s.textContent) && /Missed yesterday/.test(s.textContent) && !/Sangeetha/.test(s.textContent) && !/Arjun/.test(s.textContent)) && JSON.stringify(await shown()) === '["s-follow"]', await shown());
   await page.click('#chips .mx-chip.clear');
   ok('Clear all → back to everything', (await page.$eval('#chips [data-view="all"]', b => b.getAttribute('aria-pressed'))) === 'true');
   // Site visits, New leads, Approvals, Messages — each only its own.
@@ -112,7 +111,7 @@ try {
     if (k === 'visits') ok('…a visit says site visit or by phone, and who is going (nobody yet on Mohammed’s)', /site visit/.test(await page.textContent('#s-visits')) && /Nobody assigned yet/.test(await page.textContent('#s-visits')));
     await page.click(`#stats [data-view="${k}"]`);
   }
-  ok('Old Backlog (20 days) is not a “new lead to contact”', !/Old Backlog/.test(await page.textContent('#sections')));
+  ok('A 20-day-old lead nobody called is a “new lead to contact” (the 30-day window)', /Old Backlog/.test(await page.textContent('#s-newleads')));
   ok('Nothing on My Day is listed twice', await page.evaluate(() => { const n = [...document.querySelectorAll('#sections .item a.bd[href*="lead="]')].map(a => a.getAttribute('href')); return n.length === new Set(n).size; }));
   // Narrow phone: still no sideways scroll.
   await page.setViewportSize({ width: 360, height: 760 });
@@ -148,32 +147,47 @@ try {
   ok('…but his calls count the same (4)', (await sw.page.$eval('#stats [data-view="calls"] b', b => b.textContent)) === '4');
 
   // ── Meta ad leads in My Day's counts (api/_meta-leads.js my-day; answered here by a stand-in) ──
-  await S.db.collection('leads').doc('lead_p1').set({ tenantId: S.T, id: 'lead_p1', name: 'Visit Planned', phone: '9500000031', assignedAgent: 'rameez@threepin.in', stageId: 'site_visit', createdAt: now - 9 * 24 * H, updatedAt: now - 2 * 24 * H, lastActionType: 'stage', siteVisitAt: now + 2 * 24 * H, siteVisitStatus: 'scheduled', followUpAt: now + 2 * H, followUpNote: 'Confirm Saturday visit' });
-  await S.db.collection('leads').doc('lead_p2').set({ tenantId: S.T, id: 'lead_p2', name: 'Wants Details', phone: '9500000032', assignedAgent: 'rameez@threepin.in', stageId: 'send_details', createdAt: now - 9 * 24 * H, updatedAt: now - 2 * 24 * H, lastActionType: 'stage', followUpAt: now - 3 * H, followUpNote: 'Send floor plan' });
+  await S.db.collection('leads').doc('lead_p1').set({ tenantId: S.T, id: 'lead_p1', name: 'Visit Planned', phone: '9500000031', assignedAgent: 'rameez@threepin.in', stageId: 'site_visit', createdAt: now - 9 * 24 * H, updatedAt: now - 2 * 24 * H, lastActionType: 'stage', siteVisitAt: now + 2 * 24 * H, siteVisitStatus: 'scheduled', followUpAt: S.todayAt(23), followUpNote: 'Confirm Saturday visit' });
+  await S.db.collection('leads').doc('lead_p2').set({ tenantId: S.T, id: 'lead_p2', name: 'Wants Details', phone: '9500000032', assignedAgent: 'rameez@threepin.in', stageId: 'send_details', createdAt: now - 9 * 24 * H, updatedAt: now - 2 * 24 * H, lastActionType: 'stage', followUpAt: S.todayAt(0) + 60000, followUpNote: 'Send floor plan' });
+  await S.db.collection('leads').doc('lead_p3').set({ tenantId: S.T, id: 'lead_p3', name: 'Due Tomorrow', phone: '9500000033', assignedAgent: 'rameez@threepin.in', stageId: 'options_shared', createdAt: now - 9 * 24 * H, updatedAt: now - 2 * 24 * H, lastActionType: 'note', followUpAt: S.todayAt(11) + 24 * H, followUpNote: 'Share two more options' });
+  await S.db.collection('leads').doc('lead_p4').set({ tenantId: S.T, id: 'lead_p4', name: 'Old Backlog Call', phone: '9500000034', assignedAgent: 'rameez@threepin.in', stageId: 'options_shared', createdAt: now - 20 * 24 * H, updatedAt: now - 6 * 24 * H, lastActionType: 'note', followUpAt: S.todayAt(11) - 5 * 24 * H, followUpNote: 'Check if still looking' });
+  await S.db.collection('leads').doc('lead_p5').set({ tenantId: S.T, id: 'lead_p5', name: 'Escalated Client', phone: '9500000035', assignedAgent: 'rameez@threepin.in', stageId: 'contacted', createdAt: now - 9 * 24 * H, updatedAt: now - 3 * H, lastActionType: 'note',
+    tt: { id: 'tt_x', category: 'sales', escalated: true, escalatedAt: now - 1 * H, escalatedTo: 'Rameez', lastMessageAt: now - 1 * H } });
+  await S.db.collection('leads').doc('lead_p6').set({ tenantId: S.T, id: 'lead_p6', name: 'Old Escalation', phone: '9500000036', assignedAgent: 'rameez@threepin.in', stageId: 'contacted', createdAt: now - 20 * 24 * H, updatedAt: now - 12 * 24 * H, lastActionType: 'note',
+    tt: { id: 'tt_y', category: 'sales', escalated: true, escalatedAt: now - 10 * 24 * H, lastMessageAt: now - 10 * 24 * H } });
   const ad = await S.as('rameez', { viewport: { width: 390, height: 844 } });
   await ad.ctx.route('**/api/meta-leads', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, at: Date.now(), items: [
-    { a: 'rameez@threepin.in', k: 'p:919811100001', n: 'Ad Overdue', ph: '+91 98111 00001', pk: '919811100001', c: 'KDBMC001', kind: 'due', st: 'overdue', at: Date.now() - 26 * 3600000 },
+    { a: 'rameez@threepin.in', k: 'p:919811100001', n: 'Ad Overdue', ph: '+91 98111 00001', pk: '919811100001', c: 'KDBMC001', kind: 'due', st: 'overdue', at: S.todayAt(9) - 24 * 3600000 },
     { a: 'rameez@threepin.in', k: 'p:919811100002', n: 'Ad Never Called', ph: '+91 98111 00002', pk: '919811100002', c: 'SHR0001', kind: 'new', at: Date.now() - 30 * 3600000, late: true },
     // Already Priya, his CRM lead (same number): her CRM row, not a second one.
-    { a: 'rameez@threepin.in', k: 'p:919500000001', n: 'Priya V (ad)', ph: '9500000001', pk: '919500000001', c: 'KDBMC001', kind: 'due', st: 'today', at: Date.now() },
+    { a: 'rameez@threepin.in', k: 'p:919500000001', n: 'Priya V (ad)', ph: '9500000001', pk: '919500000001', c: 'KDBMC001', kind: 'due', st: 'today', at: S.todayAt(12) },
   ] }) }));
   await ad.page.goto(S.BASE + '/myday.html');
   await ad.page.waitForSelector('#stats .tile[data-view="calls"]');
   await S.until(() => ad.page.evaluate(() => !/–/.test(document.querySelector('#stats').textContent) && /Ad Overdue/.test(document.body.textContent)), 30000);
   const adN = k => ad.page.$eval(`#stats [data-view="${k}"] b`, b => b.textContent.trim());
-  ok('Ad leads: a due ad follow-up is counted in Calls due (4 + 2 more leads + 1 ad)', (await adN('calls')) === '7', await adN('calls'));
+  ok('Calls due (do now) = 4 + 2 more leads + 1 ad lead + 1 escalation with no date', (await adN('calls')) === '8', await adN('calls'));
+  ok('Tomorrow’s and older ones are NOT in the do-now count, and each has its own line under the calls', /1 due tomorrow/.test(await ad.page.textContent('#s-follow')) && /2 older overdue/.test(await ad.page.textContent('#s-follow')) && !/Due Tomorrow|Old Backlog Call/.test(await ad.page.$$eval('#s-follow .item b', e => e.map(x => x.textContent).join('|'))));
+  await ad.page.click('#s-follow .win-line[data-view="tmrw"]');
+  ok('…“due tomorrow” opens tomorrow’s calls (Due Tomorrow)', /Due Tomorrow/.test(await ad.page.textContent('#s-follow')) && /Tomorrow/.test(await ad.page.textContent('#s-follow .item')));
+  await ad.page.click('#chips .mx-chip.clear');
+  await ad.page.click('#s-follow .win-line[data-view="older"]');
+  ok('…“older overdue” opens the backlog, saying how late (5 days), the old escalation with it', /Old Backlog Call/.test(await ad.page.textContent('#s-follow')) && /5 days overdue/.test(await ad.page.textContent('#s-follow')) && /Old Escalation/.test(await ad.page.textContent('#s-follow')));
+  await ad.page.click('#chips .mx-chip.clear');
   const groups = await ad.page.$$eval('#s-follow .grp-h', els => els.map(e => e.textContent.replace(/\s+\d+$/, '').trim()));
-  ok('Calls in the broker’s order: visit planned › send more details › asked to call back › others', JSON.stringify(groups) === JSON.stringify(['Site visit planned — confirm it', 'Send more details', 'Asked us to call back', 'Other follow-ups']), JSON.stringify(groups));
+  ok('Calls in the owner’s order: escalations › site visits › expecting our call › send more details › others', JSON.stringify(groups) === JSON.stringify(['Escalations — needs a person now', 'Site visits — confirm, fix a time, record it', 'Expecting our call', 'Send more details', 'Other follow-ups and check-ins']), JSON.stringify(groups));
   const firstTwo = await ad.page.$$eval('#s-follow .item b', els => els.slice(0, 2).map(e => e.textContent.trim()));
-  ok('…the visit to confirm first, the details next', JSON.stringify(firstTwo) === JSON.stringify(['Visit Planned', 'Wants Details']), JSON.stringify(firstTwo));
-  ok('…the ad lead due is with “Asked us to call back”', await ad.page.evaluate(() => { const els = [...document.querySelectorAll('#s-follow .grp-h, #s-follow .item b')].map(e => e.textContent.trim()); const g3 = els.findIndex(t => /^Asked us to call back/.test(t)), g4 = els.findIndex(t => /^Other follow-ups/.test(t)), a = els.indexOf('Ad Overdue'); return a > g3 && a < g4; }));
-  ok('…a never-contacted ad lead in New leads to contact (3 + 1)', (await adN('new')) === '4', await adN('new'));
+  ok('…the escalation first (no follow-up date needed), then the visit to confirm', JSON.stringify(firstTwo) === JSON.stringify(['Escalated Client', 'Visit Planned']), JSON.stringify(firstTwo));
+  ok('…the escalation says why on its row', /Escalated in TailorTalk/.test(await ad.page.textContent('#s-follow .item')));
+  ok('An escalation from 10 days ago is backlog, not do-now (2 older overdue)', !/Old Escalation/.test(await ad.page.$$eval('#s-follow .item b', e => e.map(x => x.textContent).join('|'))) && /2 older overdue/.test(await ad.page.textContent('#s-follow')));
+  ok('…the ad lead due is with “Expecting our call”', await ad.page.evaluate(() => { const els = [...document.querySelectorAll('#s-follow .grp-h, #s-follow .item b')].map(e => e.textContent.trim()); const g3 = els.findIndex(t => /^Expecting our call/.test(t)), g4 = els.findIndex(t => /^Send more details/.test(t)), a = els.indexOf('Ad Overdue'); return a > g3 && a < g4; }));
+  ok('…a never-contacted ad lead in New leads to contact (4 + 1)', (await adN('new')) === '5', await adN('new'));
   ok('…its row says Meta ad lead and the property, with a Call button, and opens the Meta Ads page', await ad.page.evaluate(() => {
     const row = [...document.querySelectorAll('#s-follow .item')].find(i => /Ad Overdue/.test(i.textContent));
     return !!row && /Meta ad lead · KDBMC001/.test(row.textContent) && row.querySelector('a.bd').getAttribute('href') === '/ads' && !!row.querySelector('a[href^="tel:"]');
   }));
   ok('…someone who is already one of his CRM leads is not listed twice', !/Priya V \(ad\)/.test(await ad.page.textContent('#sections')));
-  ok('…the late one counts in “Not contacted 1 day+”', /Not contacted 1 day\+ 2/.test(await ad.page.textContent('#chips')), await ad.page.textContent('#chips'));
+  ok('…the late one counts in “Not contacted 1 day+”', /Not contacted 1 day\+ 3/.test(await ad.page.textContent('#chips')), await ad.page.textContent('#chips'));
   await ad.page.screenshot({ path: join(OUT, 'myday-rows-phone-ads.png') });
   for (const e of ad.page.__errors) errors.push(e);
   for (const p of [page, dk.page, sw.page]) for (const e of p.__errors) errors.push(e);
