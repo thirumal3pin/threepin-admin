@@ -16,7 +16,8 @@ import { teamKey, handleOf, displayName, mentionedEmails, openMentionFor, openMe
 import { computeAttention, needsAction, teamOwes } from '../crm-assets/leadAttention.js';
 import { buildCaseFile, normaliseVerdict, classifyLead, LEAD_AI_SCHEMA } from '../api/_lead-ai.js';
 import { decideLeadChanges, withinWorkingHours } from '../api/_lead-policy.js';
-import { runLeadAutomation, queueLeadAutomation, claimQueued, finishQueued, drainQueue, CLAUDE_DAILY_CAP, CLAUDE_LIMITS } from '../api/_lead-automation.js';
+import { defaultAgentsFor, PROPERTY_AGENTS_FROM } from '../shared-assets/agent-access.js';
+import { firstMentioned, runLeadAutomation, queueLeadAutomation, claimQueued, finishQueued, drainQueue, CLAUDE_DAILY_CAP, CLAUDE_LIMITS } from '../api/_lead-automation.js';
 import { createFakeDb } from './_fake-firestore.mjs';
 
 let passed = 0, failed = 0;
@@ -821,6 +822,44 @@ section('Lead ↔ property links');
   db._store.set('leads/P1/tailortalk/state', { ...caseState, profile: { ...caseState.profile, properties_discussed: 'TNAG0001 (liked), VLCA002 (too far), ANR003' } });
   const r = await runLeadAutomation(db, T, 'P1', { client: fakeClient(good), model: 'claude-haiku-4-5', now: NOW });
   eq('An AI read links the inventory codes the lead talked about (not removed ones, not other tenants\')', [r.links, db._get('leads/P1').propertyCodes], [['TNAG0001'], ['TNAG0001']]);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+section('A lead starts with the agents of the first property it asked about');
+{
+  const office = { assignedAgent: 'office@x.in', secondaryAgent: null, agentsSetAt: PROPERTY_AGENTS_FROM, agentsSetBy: 'default' };
+  const two = { assignedAgent: 'Prim@x.in', secondaryAgents: ['co@x.in'] };
+  const pair = a => a && [a.assignedAgent, a.secondaryAgent, a.agentsSetBy];
+  eq('Primary and co-agent', pair(defaultAgentsFor(office, two, NOW)), ['prim@x.in', 'co@x.in', 'property']);
+  eq('Only a co-agent: the office keeps it, the co-agent is on it', pair(defaultAgentsFor(office, { secondaryAgents: ['co@x.in'] }, NOW)), ['office@x.in', 'co@x.in', 'property']);
+  eq('A property with no agents changes nothing', defaultAgentsFor(office, {}, NOW), null);
+  eq('Agents a person chose are kept', defaultAgentsFor({ ...office, agentsSetBy: 'boss@x.in' }, two, NOW), null);
+  eq('An agent set before agentsSetBy existed is kept', defaultAgentsFor({ assignedAgent: 'x@x.in' }, two, NOW), null);
+  eq('A lead assigned before the rule keeps its agents', defaultAgentsFor({ ...office, agentsSetAt: PROPERTY_AGENTS_FROM - 1 }, two, NOW), null);
+  eq('…and so does one whose assignment has no date', defaultAgentsFor({ ...office, agentsSetAt: undefined }, two, NOW), null);
+  eq('Only the first property counts', defaultAgentsFor({ ...office, propertyCodes: ['ANR003'] }, two, NOW), null);
+  eq('The one the chat named first', firstMentioned(['AAA001', 'BBB002'], [{ content: 'Hi' }, { content: 'is bbb002 there?' }, { content: 'or AAA001' }]), 'BBB002');
+  eq('…or the first linked', firstMentioned(['AAA001', 'BBB002'], null), 'AAA001');
+
+  const db = createFakeDb();
+  db._store.set(`pipelines/${T}`, { stages: STAGES });
+  db._store.set('properties/TNAG0001', { tenantId: T, propertyCode: 'TNAG0001', ...two });
+  db._store.set('properties/VLCA002', { tenantId: T, propertyCode: 'VLCA002', assignedAgent: 'other@x.in' });
+  const put = (id, extra, discussed) => {
+    db._store.set('leads/' + id, ttLead({ id, propertyInterest: 'T Nagar', ...extra }));
+    db._store.set(`leads/${id}/tailortalk/state`, { ...caseState, profile: { ...caseState.profile, properties_discussed: discussed } });
+  };
+  const run = id => runLeadAutomation(db, T, id, { client: fakeClient(good), model: 'claude-haiku-4-5', now: NOW });
+  const got = id => { const l = db._get('leads/' + id); return [l.assignedAgent, l.secondaryAgent, l.agentsSetBy]; };
+  put('D1', office, 'TNAG0001'); await run('D1');
+  eq('The office’s new lead goes to the property’s agents when it is linked', got('D1'), ['prim@x.in', 'co@x.in', 'property']);
+  check('…and its history says why', [...db._store.entries()].some(([k, v]) => k.startsWith('leads/D1/history/') && v.type === 'agent' && /TNAG0001/.test(v.text)));
+  put('D2', { ...office, agentsSetBy: 'boss@x.in' }, 'TNAG0001'); await run('D2');
+  eq('One a person assigned stays', got('D2'), ['office@x.in', null, 'boss@x.in']);
+  put('D4', { ...office, agentsSetAt: PROPERTY_AGENTS_FROM - 1 }, 'TNAG0001'); await run('D4');
+  eq('An older office lead is linked but not moved', [db._get('leads/D4').propertyCodes, got('D4')], [['TNAG0001'], ['office@x.in', null, 'default']]);
+  put('D3', { ...office, propertyCodes: ['TNAG0001'] }, 'TNAG0001, VLCA002'); await run('D3');
+  eq('A second property does not move it', [db._get('leads/D3').propertyCodes, got('D3')], [['TNAG0001', 'VLCA002'], ['office@x.in', null, 'default']]);
 }
 
 // ───────────────────────────────────────────────────────────────────────────

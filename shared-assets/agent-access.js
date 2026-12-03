@@ -187,6 +187,26 @@ export function propertyAgentsOfLead(lead, agentsByCode) {
   codes.forEach(c => { (agentsByCode.get(c) || []).forEach(e => out.push(e)); });
   return uniq(out);
 }
+// Who a lead belongs to by default (owner, 3 Dec 2026): the primary and co-agent of the FIRST property
+// it enquired about. Only while nobody has chosen its agents (none yet, or the office default), and
+// only for its first property: `lead` is the lead as it was BEFORE that property was linked.
+// A property with only a co-agent: the office keeps the lead and the co-agent is on it. One with no
+// agents: null — the lead stays where it is. (A lead holds one secondary: the first co-agent.)
+// Leads already assigned when the rule was made keep their agents (owner, 3 Dec 2026), also when their
+// first property is linked later; an assignment with no date counts as an old one.
+export const SET_BY_PROPERTY = 'property';
+export const PROPERTY_AGENTS_FROM = Date.parse('2026-12-03T20:10:00+05:30');
+export function defaultAgentsFor(lead, property, now = Date.now()) {
+  if (!property) return null;
+  const l = lead || {};
+  const chosen = l.agentsSetBy ? l.agentsSetBy !== 'default' : !!(l.assignedAgent || l.secondaryAgent);
+  if (chosen || (Array.isArray(l.propertyCodes) && l.propertyCodes.length)) return null;
+  if ((l.assignedAgent || l.secondaryAgent) && !(Number(l.agentsSetAt) >= PROPERTY_AGENTS_FROM)) return null;
+  const primary = primaryOf(property), co = coAgentsOf(property);
+  if (!primary && !co.length) return null;
+  const assignedAgent = primary || lc(l.assignedAgent) || co[0];
+  return { assignedAgent, secondaryAgent: co.find(e => e !== assignedAgent) || null, agentsSetAt: now, agentsSetBy: SET_BY_PROPERTY };
+}
 // Is this lead another agent's client? Then it never reaches anyone else through a property — only
 // through an approved request (a grant), and then only to read.
 export function ownedByAnAgent(lead, agentEmails) {

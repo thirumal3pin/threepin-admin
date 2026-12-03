@@ -4,7 +4,7 @@ import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence, waitForPendingWrites
 } from "../shared-assets/fs-metered.js";
 import { leadViews } from '../shared-assets/lead-views-client.js';
-import { canWorkLead } from '../shared-assets/agent-access.js';
+import { canWorkLead, defaultAgentsFor } from '../shared-assets/agent-access.js';
 import { diffPaths, applyPaths } from '../shared-assets/lead-views.js';
 import { isUntouchedCard } from '../track-assets/seller-sync.js';
 import * as TaskModel from '../shared-assets/task-model.js';
@@ -501,6 +501,8 @@ window.crmFirebase = {
   getInventory: () => isAgentMode() ? agentInventory().catch(e => { console.error('Agent inventory read error:', e); throw e; }) : whenTenant().then(tid => getDocs(query(collection(db, 'properties'), where('tenantId', '==', tid))))
     .then(s => s.docs.map(d => { const p = d.data(); return { ...p, id: d.id, propertyCode: p.propertyCode || d.id, name: p.name || '', location: p.location || p.zone || '', config: p.config || '', startingPrice: p.startingPrice || '', soldOut: !!p.soldOut }; }))
     .catch(e => { console.error('Firestore inventory read error:', e); throw e; }),
+  // The agents a lead starts with: those of the first property it is about (agent-access.js).
+  defaultAgentsFor,
   // TailorTalk's AI profile + conversation for one lead (one document, loaded on open).
   getLeadTailorTalk: (leadId) => getDoc(doc(db, 'leads', leadId, 'tailortalk', 'state'))
     .then(s => (s.exists() ? s.data() : null)),

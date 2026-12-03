@@ -19,6 +19,7 @@ import { decideLeadChanges } from './_lead-policy.js';
 import { isBusinessLead } from '../crm-assets/leadAttention.js';
 import { stageKindOf } from '../crm-assets/pipeline.js';
 import { codesIn, linksToAdd } from '../crm-assets/propertyLinks.js';
+import { defaultAgentsFor } from '../shared-assets/agent-access.js';
 import { viewMeta, rowWrites, applyRowWrites, writeLead, withRowFallback } from './_lead-views.js';
 
 // A chat is read once it has been quiet for QUIET_MS — WhatsApp comes in bursts, and one read after
@@ -190,6 +191,17 @@ export async function runLeadAutomation(db, tenantId, leadId, { client, model = 
     const patch = { ...d.patch, ai: { ...d.patch.ai, error: null, errorAt: null, inputKey } };
     const links = linksToAdd(current, candidates, known);
     if (links.length) patch.propertyCodes = [...(current.propertyCodes || []), ...links];
+    // Its first property decides whose lead it is (one more read, and only on that first link).
+    if (links.length && !(current.propertyCodes || []).length) {
+      const first = firstMentioned(links, state && state.chat);
+      const propSnap = await t.get(db.collection('properties').doc(first));
+      const agents = defaultAgentsFor(current, propSnap.exists ? propSnap.data() : null, now);
+      if (agents) {
+        Object.assign(patch, agents);
+        const who = [agents.assignedAgent, agents.secondaryAgent].filter(Boolean).map(e => e.split('@')[0]).join(' + ');
+        d.history.push({ type: 'agent', text: `Assigned to <b>${who.replace(/[<>&]/g, '')}</b> — the agents of <b>${first}</b>, the first property they asked about` });
+      }
+    }
     t.update(ref, patch);
     if (useRows) applyRowWrites(t, rowWrites(db, tenantId, views, leadId, patch, 'update'));
     d.history.forEach((h, i) => {
@@ -210,6 +222,15 @@ export async function runLeadAutomation(db, tenantId, leadId, { client, model = 
     return { leadId, ok: true, verdict, moved: d.moved, suggested: d.suggested, followUp: d.followUp, siteVisit: d.siteVisit, skipped: d.skipped, links, usage: runRecord.usage };
   }), 'AI verdict for ' + leadId);
   return summary;
+}
+
+// Of the properties just linked, the one the chat named first (else the first linked).
+export function firstMentioned(ids, chat) {
+  for (const m of Array.isArray(chat) ? chat : []) {
+    const hit = codesIn(m && typeof m.content === 'string' ? m.content : '').find(c => ids.includes(c));
+    if (hit) return hit;
+  }
+  return ids[0];
 }
 
 // Which of these codes are this tenant's properties: one read per code the chat mentioned (one to
