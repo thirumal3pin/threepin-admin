@@ -57,7 +57,8 @@ function auditInPage() {
     return base;
   }
   const isIcon = el => !!el.closest('i, svg, .fa, .fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands, [class*="fa-"], .material-icons');
-  const visible = el => { const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05; };
+  // checkVisibility: text inside a closed <details> still has a box but is not drawn.
+  const visible = el => { if (el.checkVisibility && !el.checkVisibility()) return false; const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05; };
   const textEls = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const seen = new Set();

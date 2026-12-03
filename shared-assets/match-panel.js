@@ -137,7 +137,16 @@
     ).join('')}</div>`;
   }
 
-  function row(m, shape) {
+  // `fold` (the lead page): what fits, what does not and what to ask on one line, the full reasons one
+  // tap away, and the actions above them — so several matches can be compared on one screen.
+  function folded(m, open) {
+    const names = list => { const all = [...new Set(list.map(x => x.label))]; return all.slice(0, 3).map(esc).join(', ') + (all.length > 3 ? ` +${all.length - 3}` : ''); };
+    const bits = [['Fits', 'for', m.for], ['Check', 'against', m.against], ['Ask', 'unknown', m.unknown]]
+      .filter(b => b[2] && b[2].length).map(b => `<span class="pm-fb ${b[1]}"><b>${b[0]}</b> ${names(b[2])}</span>`).join('');
+    return `<details class="pm-fold" data-pm-fold="${esc(keyOf(m))}"${open ? ' open' : ''}><summary>${bits || 'Why'}</summary>${reasons(m)}${confidence(m)}</details>`;
+  }
+
+  function row(m, shape, fold) {
     const band = M().band(m.pct, m.vetoed);
     const t = shape(m);
     return `<div class="pm-row ${band.key}${m.vetoed ? ' out' : ''}">
@@ -152,9 +161,7 @@
           ${m.vetoed ? '' : scoreBar(m)}
         </div>
       </div>
-      ${reasons(m)}
-      ${m.vetoed ? '' : confidence(m)}
-      ${actions(t.actions)}
+      ${fold && !m.vetoed ? actions(t.actions) + folded(m, fold.has(String(keyOf(m)))) : reasons(m) + (m.vetoed ? '' : confidence(m)) + actions(t.actions)}
     </div>`;
   }
 
@@ -194,6 +201,7 @@
    *   empty        HTML for the empty state
    *   onAction(id, key, match)   a data-pm-act button was clicked
    *   showHow      start with the explainer open
+   *   fold         reasons folded to one line per match, actions above them
    */
   // How many matches to show before asking. A shortlist an agent would
   // actually send, rather than the entire ranked inventory.
@@ -206,7 +214,8 @@
     const live = matches.filter(m => !m.vetoed);
     const out = matches.filter(m => m.vetoed);
 
-    const state = el.__pmState || (el.__pmState = { how: !!o.showHow, out: false, more: false });
+    const state = el.__pmState || (el.__pmState = { how: !!o.showHow, out: false, more: false, open: new Set() });
+    const fold = o.fold ? state.open : null;
 
     const head = `<div class="pm-hdr">
       <span class="pm-hdr-n">${esc(o.title || 'Matches')}</span>
@@ -230,7 +239,7 @@
       // Five is what an agent actually sends a client. The rest are one
       // click away and nothing is dropped.
       const shown = state.more ? live : live.slice(0, CAP);
-      body = shown.map(m => row(m, shape)).join('');
+      body = shown.map(m => row(m, shape, fold)).join('');
       if (live.length > CAP) {
         body += `<button type="button" class="pm-more" data-pm-toggle="more" aria-expanded="${state.more}">`
           + (state.more ? 'Show the top ' + CAP + ' only' : 'Show all ' + live.length + ' matches')
@@ -250,6 +259,11 @@
     // One delegated listener per container, attached once.
     if (!el.__pmWired) {
       el.__pmWired = true;
+      // Reasons left open stay open when the list is drawn again (toggle does not bubble: capture).
+      el.addEventListener('toggle', ev => {
+        const k = ev.target.getAttribute && ev.target.getAttribute('data-pm-fold');
+        if (k) el.__pmState.open[ev.target.open ? 'add' : 'delete'](k);
+      }, true);
       el.addEventListener('click', ev => {
         const tog = ev.target.closest('[data-pm-toggle]');
         if (tog) {

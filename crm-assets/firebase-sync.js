@@ -197,7 +197,7 @@ function agentChrome(){
   const st = document.createElement('style');
   st.id = 'agentModeCss';
   st.textContent = ['openStageManager', 'openDigestManager', 'openDashboardEmailManager', 'openBotEditor', 'runBackfillSummaries', 'runTailorTalkSync', 'deleteLead']
-    .map(f => `.agent-mode [onclick^="${f}"]`).join(',') + ',.agent-mode #autoBtn,.agent-mode #easyBtn,.agent-mode .easy-fab,.agent-mode .easy-panel{display:none!important}'
+    .map(f => `.agent-mode [onclick^="${f}"]`).join(',') + ',.agent-mode #dpDeleteBtn,.agent-mode #autoBtn,.agent-mode #easyBtn,.agent-mode .easy-fab,.agent-mode .easy-panel{display:none!important}'
     + '.agent-mode #dpAgents select{pointer-events:none;appearance:none;-webkit-appearance:none;border-style:solid;background-image:none}'
     + '.agent-mode .agent-only-note{display:block}';
   document.head.appendChild(st);

@@ -118,7 +118,7 @@ window.applyLeadsSnapshot = function(list, fromServer, info){
       // Every lead, not only TailorTalk's: a follow-up, name or detail changed elsewhere (the AI, a
       // teammate) shows at once — and the note's follow-up fields follow it unless the agent is
       // editing them.
-      document.getElementById('dpName').textContent = l.name;
+      renderDetailName(l);
       renderDetailPhone(l);
       renderDetailInfo(l);
       renderFollowUpSpotlight(l);
@@ -126,6 +126,7 @@ window.applyLeadsSnapshot = function(list, fromServer, info){
       const fuD = document.getElementById('noteFollowUpDate'), fuT = document.getElementById('noteFollowUpTime');
       if(fuD && fuT && String(l.followUpAt || '') !== (fuD.dataset.shownFor || '')
          && String(parseFollowUpRaw(fuD.value, fuT.value) || '') === (fuD.dataset.shown || '')) renderNoteFollowUpFields(l);
+      syncFuLog();   // a log box left open: its line about the follow-up stays true
       if(isTtLead(l)){
         renderTtSection(l);
         // A new TailorTalk event also wrote history/notes and a new profile.
@@ -597,13 +598,23 @@ function markReached(l, stageId, at){
   l.reached = { ...(l.reached || {}), [key]: at };
 }
 // The milestones a lead has reached, with dates: "New 3 Sep → Options sent 4 Sep → Visit planned 9 Sep".
+// The ladder as a bar: what they reached and when, where they are now, what is left. A lost or
+// on-hold lead shows how far it got.
 function milestoneTrailHtml(l){
   const P = window.crmPipeline;
+  if(!P) return '';
   const reached = l.reached || {};
-  const steps = P ? P.LADDER.filter(k => reached[k]) : [];
+  const at = P.LADDER.indexOf(stageKeyOfId(l.stageId));
+  const steps = P.LADDER.map((k, i) => ({ k, i, s: stageById(stageIdForKey(k)) })).filter(x => x.s);
   if(steps.length < 2) return '';
   const day = t => new Date(t).toLocaleDateString('en-IN', { day:'numeric', month:'short' });
-  return `<div class="st-trail">${steps.map(k => { const s = stageById(stageIdForKey(k)); return `<span>${escapeHtml(s ? s.name : k)} <i>${day(reached[k])}</i></span>`; }).join('<b>→</b>')}</div>`;
+  // A phone has no room for seven names under the bar: the dates go on one line below it.
+  const line = steps.filter(x => reached[x.k]).map(x => `${escapeHtml(x.s.name)} <b>${day(reached[x.k])}</b>`).join(' → ');
+  return `<ol class="st-trail" aria-label="Pipeline">${steps.map(({ k, i, s }) => {
+    const cls = i === at ? 'now' : reached[k] ? 'done' : i < at ? 'skip' : '';
+    const say = i === at ? 'now here' : reached[k] ? 'reached' : i < at ? 'skipped' : 'not yet';
+    return `<li class="${cls}"${i === at ? ' aria-current="step"' : ''}><span class="st-trail-n">${escapeHtml(s.name)}<span class="sr-only"> — ${say}</span></span>${reached[k] ? `<i>${day(reached[k])}</i>` : ''}</li>`;
+  }).join('')}</ol>${line ? `<div class="st-trail-line" aria-hidden="true">${line}</div>` : ''}`;
 }
 // On a card only when a lead is stuck: "9d in stage", amber past the column's usual time, red past
 // twice it. The exact age is always on the lead page.
@@ -1623,14 +1634,105 @@ function toggleConversationPane(){
   const l = currentDetailId ? leads.find(x => x.id === currentDetailId) : null;
   if(l) renderTtSection(l);
 }
-// Phones: Edit, Delete and TailorTalk sit behind the header's "⋯".
+// The header's "⋯": Edit, Message team, TailorTalk and Delete, at every width. A popover opens and
+// closes itself; this is for code that must (a new lead, an item picked).
 function toggleDpMore(force){
-  const acts = document.querySelector('#dp .dp-actions');
-  const btn = document.getElementById('dpMoreBtn');
-  if(!acts) return;
-  const open = typeof force === 'boolean' ? force : !acts.classList.contains('more-open');
-  acts.classList.toggle('more-open', open);
-  if(btn) btn.setAttribute('aria-expanded', String(open));
+  const m = document.getElementById('dpMenu');
+  if(!m || !m.togglePopover) return;
+  const open = m.matches(':popover-open');
+  if((typeof force === 'boolean' ? force : !open) !== open) m.togglePopover();
+}
+{
+  const m = document.getElementById('dpMenu'), btn = document.getElementById('dpMoreBtn');
+  // Before it opens, so it is never painted anywhere else: under its button, right edges in line.
+  if(m && btn) m.addEventListener('beforetoggle', e => {
+    const open = e.newState === 'open';
+    btn.setAttribute('aria-expanded', String(open));
+    if(!open) return;
+    const b = btn.getBoundingClientRect();
+    m.style.top = (b.bottom + 6) + 'px';
+    m.style.right = Math.max(8, document.documentElement.clientWidth - b.right) + 'px';
+  });
+}
+// ── One column, two or three ──
+// What is done (visit, note, details) on the left; what is read (where it stands, matches, timeline)
+// beside it. The sections are MOVED rather than placed by CSS, so the Tab order is always the order on
+// screen and no column leaves a hole beside a longer one. By the lead's own width: the side menu and
+// the conversation take room that the screen's width knows nothing about.
+const LEAD_COLUMNS = {
+  1: [['dpVisitSec', 'note-sec', 'dpStandSec', 'dpTabs', 'dpInfoSec', 'dpCmpSec', 'dpMatchSec', 'dpTtSec', 'dpTimelineSec', 'dpRawSec']],
+  2: [['dpVisitSec', 'note-sec', 'dpInfoSec', 'dpCmpSec'], ['dpStandSec', 'dpTabs', 'dpMatchSec', 'dpTtSec', 'dpTimelineSec', 'dpRawSec']],
+  3: [['dpVisitSec', 'note-sec', 'dpInfoSec', 'dpCmpSec'], ['dpStandSec', 'dpTabs', 'dpTtSec', 'dpTimelineSec', 'dpRawSec'], ['dpMatchSec']]
+};
+function layoutLeadColumns(width){
+  const box = document.getElementById('dpCols');
+  if(!box || !width) return;
+  const n = width >= 1440 ? 3 : width >= 860 ? 2 : 1;
+  if(box.dataset.cols === String(n)) return;
+  box.dataset.cols = n;
+  const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
+  LEAD_COLUMNS[n].forEach((ids, c) => ids.forEach(id => {
+    const sec = document.getElementById(id) || box.querySelector('.' + id);
+    if(sec) box.children[c].append(sec);
+  }));
+  if(had && document.activeElement !== had) had.focus({ preventScroll:true });   // moving an element drops its focus
+  renderLeadTabs();
+}
+// ── The long sections as tabs ──
+// What is acted on is always on show; what is read (timeline, properties, TailorTalk — and on one
+// column the details) takes turns. An ultrawide screen has room for all of it: no tabs. The tab a
+// person last used is the one the next lead opens on, if that lead has it.
+const LEAD_TABS = { timeline: ['dpTimelineSec', 'dpRawSec'], details: ['dpInfoSec', 'dpCmpSec'], match: ['dpMatchSec'], tt: ['dpTtSec'] };
+const LEAD_TAB_KEY = 'crmLeadTab';
+let leadTab = 'timeline';
+try{ leadTab = LEAD_TABS[localStorage.getItem(LEAD_TAB_KEY)] ? localStorage.getItem(LEAD_TAB_KEY) : 'timeline'; }catch(e){}
+function setLeadTab(key){
+  if(!LEAD_TABS[key]) return;
+  leadTab = key;
+  try{ localStorage.setItem(LEAD_TAB_KEY, key); }catch(e){}
+  renderLeadTabs();
+}
+function renderLeadTabs(){
+  const bar = document.getElementById('dpTabs'), box = document.getElementById('dpCols');
+  if(!bar || !box) return;
+  const n = Number(box.dataset.cols) || 1;
+  const usable = k => n < 3 && (k !== 'details' || n === 1) && !document.getElementById(LEAD_TABS[k][0]).hidden;
+  const at = usable(leadTab) ? leadTab : 'timeline';
+  bar.hidden = n === 3;
+  Object.keys(LEAD_TABS).forEach(k => {
+    const tab = document.getElementById('dpTab-' + k), on = k === at;
+    tab.hidden = !usable(k);
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    const tabbed = n < 3 && (k !== 'details' || n === 1);
+    LEAD_TABS[k].forEach((id, i) => {
+      const sec = document.getElementById(id);
+      if(!sec) return;
+      sec.classList.toggle('tab-off', tabbed && !on);
+      if(tabbed && !i){ sec.setAttribute('role', 'tabpanel'); sec.setAttribute('aria-labelledby', 'dpTab-' + k); }
+      else { sec.removeAttribute('role'); sec.removeAttribute('aria-labelledby'); }
+    });
+  });
+}
+function setLeadTabCount(key, n){
+  const b = document.querySelector('#dpTab-' + key + ' b');
+  if(b){ b.hidden = !n; b.textContent = n || ''; }
+}
+// A section that appears or goes (no TailorTalk chat, a vendor with no matches) takes its tab with it.
+['dpMatchSec', 'dpTtSec'].forEach(id => {
+  const sec = document.getElementById(id);
+  if(sec) new MutationObserver(renderLeadTabs).observe(sec, { attributes:true, attributeFilter:['hidden'] });
+});
+{
+  const b = document.querySelector('#dp .dp-body');
+  if(b && 'ResizeObserver' in window) new ResizeObserver(es => layoutLeadColumns(es[es.length - 1].contentRect.width)).observe(b);
+}
+// The client's name joins the header once their own card has scrolled away.
+{
+  const t = document.getElementById('dpName'), h = document.getElementById('dpHdrName');
+  if(t && h && 'IntersectionObserver' in window) new IntersectionObserver(es => {
+    h.classList.toggle('on', !es[es.length - 1].isIntersecting);
+  }, { root: document.querySelector('#dp .dp-body') }).observe(t);
 }
 window.toggleDpMore = toggleDpMore;
 function syncConversationPane(){
@@ -1709,7 +1811,8 @@ function initDpResizer(){
   const apply = pct => {
     // Clamped so neither side can be dragged away to nothing.
     const v = Math.min(62, Math.max(22, pct));
-    document.documentElement.style.setProperty('--dp-side-w', v + '%');
+    // The default third is a lot of empty chat on an ultrawide screen; a width they dragged is theirs.
+    document.documentElement.style.setProperty('--dp-side-w', v === 34 ? 'min(34%, 640px)' : v + '%');
     rz.setAttribute('aria-valuenow', Math.round(v));
     try{ localStorage.setItem(DP_SIDE_KEY, String(v)); }catch(e){}
     return v;
@@ -2296,12 +2399,17 @@ function renderAiSummary(l){
   const el = document.getElementById('dpAiSummary');
   if(!el) return;
   const generating = summaryGeneratingIds.has(l.id);
-  const btn = `<button class="dp-ai-regen" ${generating?'disabled':''} onclick="regenerateSummaryNow('${l.id}')">${generating?'⏳ Generating…':'🔄 Regenerate'}</button>`;
+  const btn = `<button class="dp-ai-regen" ${generating?'disabled':''} onclick="regenerateSummaryNow('${l.id}')">${generating?'Generating…':'Regenerate'}</button>`;
   if(!l.aiSummary && !l.aiSummaryError){
-    el.innerHTML = `<div class="dp-ai-summary-box empty"><div class="dp-ai-summary-meta">✨ AI summary ${btn}</div><div class="dp-ai-summary-text empty">${generating?'Generating summary…':'No AI summary yet — tap Regenerate to create one.'}</div></div>`;
+    // No summary: the line is worth more as the next step, which is otherwise a screen further down
+    // in one column (style.css shows one or the other).
+    const step = generating || isBusinessLead(l) ? null : nextStepOf(l);
+    el.innerHTML = `<div class="dp-ai-summary-box empty${step ? ' has-step' : ''}"><div class="dp-ai-summary-meta"><span class="dp-ai-l">AI summary</span> <button class="dp-ai-regen" ${generating?'disabled':''} onclick="regenerateSummaryNow('${l.id}')">${generating?'Generating…':'Write summary'}</button></div>`
+      + (step ? `<div class="dp-ai-step ${step.cls}"><b>Next step</b> ${escapeHtml(step.text)}${step.due ? ` · ${escapeHtml(fmtDue(step.due))}` : ''}</div>` : '')
+      + `<div class="dp-ai-summary-text empty">${generating?'Generating summary…':'No AI summary yet.'}</div></div>`;
     return;
   }
-  const metaHtml = `<div class="dp-ai-summary-meta">✨ AI summary${l.aiSummaryAt?' · updated '+timeAgo(l.aiSummaryAt):''} ${btn}</div>`;
+  const metaHtml = `<div class="dp-ai-summary-meta">AI summary${l.aiSummaryAt?' · updated '+timeAgo(l.aiSummaryAt):''} ${btn}</div>`;
   const summaryHtml = l.aiSummary
     ? `<div class="dp-ai-summary-text">${escapeHtml(l.aiSummary)}</div>`
     : `<div class="dp-ai-summary-text empty">${generating?'Generating summary…':'No summary yet.'}</div>`;
@@ -2602,38 +2710,37 @@ function relativeFollowUpText(ts){
   else phrase = days===1 ? '1 day' : days+' days';
   return diff<0 ? `Overdue by ${phrase}` : `In ${phrase}`;
 }
+// The follow-up, once, on top of the note box: its day as a calendar leaf, how far off it is, and the
+// two things done to it. By calendar day: 10:00 tomorrow is "tomorrow", not "due today", at 11:00.
+// A next step that is only "the follow-up" (no words of its own): said once, on the note box.
+function isBareFollowUp(l, step){ return !!(step && l.followUpAt && step.due === l.followUpAt && step.text === 'Follow up'); }
 function renderFollowUpSpotlight(l){
   const el = document.getElementById('dpFuSpotlight');
   if(!el) return;
+  // "Log follow-up" sits on the next step above when that is the team's; not twice.
+  const step = nextStepOf(l);
+  const above = !isBusinessLead(l) && step && (step.cls === 'team' || step.cls === 'overdue') && !isBareFollowUp(l, step);
   if(l.followUpAt){
-    const cls = followUpUrgencyClass(l.followUpAt);
-    const when = new Date(l.followUpAt).toLocaleString([], { weekday:'short', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
-    const icoMap = { overdue:'⏰', today:'⏰', upcoming:'📅' };
-    const labelMap = { overdue:'OVERDUE FOLLOW-UP', today:'FOLLOW-UP DUE TODAY', upcoming:'NEXT FOLLOW-UP' };
+    const d = new Date(l.followUpAt), k = dayKeyOf(l.followUpAt);
+    const cls = l.followUpAt < Date.now() ? 'overdue' : k === dayKeyOf(Date.now()) ? 'today' : 'upcoming';
+    const label = cls === 'overdue' ? 'Follow-up overdue' : cls === 'today' ? 'Follow-up due today' : 'Next follow-up';
     el.innerHTML = `
       <div class="fu-spotlight ${cls}">
-        <div class="fu-spotlight-ico">${icoMap[cls]}</div>
+        <div class="fu-leaf" aria-hidden="true"><span>${d.toLocaleDateString('en-IN', { month:'short' })}</span><b>${d.getDate()}</b></div>
         <div class="fu-spotlight-main">
-          <div class="fu-spotlight-label">${labelMap[cls]}</div>
-          <div class="fu-spotlight-when">${when}</div>
-          <div class="fu-spotlight-rel">${relativeFollowUpText(l.followUpAt)}</div>
+          <div class="fu-spotlight-label">${label}</div>
+          <div class="fu-spotlight-when">${d.toLocaleDateString('en-IN', { weekday:'short', day:'numeric', month:'short' })}, ${fmtClock(l.followUpAt)} <span class="fu-spotlight-rel">${relativeFollowUpText(l.followUpAt)}</span></div>
         </div>
         <div class="fu-spotlight-actions">
-          <button type="button" class="fu-spotlight-btn done" onclick="openFollowUpLogModal('${l.id}')">✓ Followed Up</button>
-          <button type="button" class="fu-spotlight-btn remove" onclick="removeFollowUp('${l.id}')">✕ Remove</button>
+          ${above ? '' : `<button type="button" class="tt-btn done" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button>`}
+          <button type="button" class="tt-btn quiet remove" onclick="removeFollowUp('${l.id}')">Remove</button>
         </div>
       </div>`;
   } else {
     el.innerHTML = `
       <div class="fu-spotlight none">
-        <div class="fu-spotlight-ico">🗓️</div>
-        <div class="fu-spotlight-main">
-          <div class="fu-spotlight-label">No follow-up scheduled</div>
-          <div class="fu-spotlight-when">Set a date to stay on top of this lead</div>
-        </div>
-        <div class="fu-spotlight-actions">
-          <button type="button" class="fu-spotlight-btn done" onclick="openFollowUpLogModal('${l.id}')">+ Schedule</button>
-        </div>
+        <div class="fu-spotlight-main"><b class="fu-spotlight-label">No follow-up set</b><span class="fu-pick"> — pick a day below</span></div>
+        ${above ? '' : `<div class="fu-spotlight-actions"><button type="button" class="tt-btn done" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button></div>`}
       </div>`;
   }
 }
@@ -3601,7 +3708,9 @@ function changeStage(id, stageId, opts = {}){
   // Bulk actions change many leads and redraw once at the end.
   if(opts.silent) return;
   applyFilters();
-  if(currentDetailId===id){ renderDetailStageRow(l); renderHistory(l); renderStandSection(l); renderFollowUpSpotlight(l); renderNoteFollowUpFields(l); }
+  if(currentDetailId===id){ renderDetailStageRow(l); renderHistory(l); renderStandSection(l); renderFollowUpSpotlight(l);
+    // A day picked and not saved stays, unless the move itself changed the follow-up.
+    if(!noteFuChanged() || String(l.followUpAt || '') !== document.getElementById('noteFollowUpDate').dataset.shownFor) renderNoteFollowUpFields(l); }
 }
 
 // ── Reason for Lost / On hold ──
@@ -4339,8 +4448,11 @@ function renderVisitSection(l){
 }
 
 // ── "Where this lead stands" on the lead page ──
+const standMoreOpen = new Set();   // leads whose folded reasons are open: a redraw keeps them so
 function renderStandSection(l){
   renderVisitSection(l);
+  if(currentDetailId === l.id) renderFollowUpSpotlight(l);   // the two share the follow-up: never one without the other
+  if(!l.aiSummary) renderAiSummary(l);   // its empty line shows the next step
   const sec = document.getElementById('dpStandSec');
   const el = document.getElementById('dpStand');
   if(!sec || !el) return;
@@ -4374,12 +4486,12 @@ function renderStandSection(l){
 
   const step = nextStepOf(l);
   const stepIsTeam = step && (step.cls === 'team' || step.cls === 'overdue');
-  if(step) parts.push(`<div class="st-step ${step.cls}${stepIsTeam ? ' with-acts' : ''}"><span class="st-label">Next step</span><span>${escapeHtml(step.text)}${step.due ? `<span class="st-due"> · ${escapeHtml(fmtDue(step.due))}</span>` : ''}</span>${stepIsTeam ? `<span class="st-item-acts"><button type="button" class="tt-btn" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button><button type="button" class="tt-btn quiet" onclick="markHandledUi('${l.id}', ${escapeHtml(JSON.stringify(step.text))})">Done</button></span>` : ''}</div>`);
+  if(step && !isBareFollowUp(l, step)) parts.push(`<div class="st-step ${step.cls}${stepIsTeam ? ' with-acts' : ''}"><span class="st-label">Next step</span><span>${escapeHtml(step.text)}${step.due ? `<span class="st-due"> · ${escapeHtml(fmtDue(step.due))}</span>` : ''}</span>${stepIsTeam ? `<span class="st-item-acts"><button type="button" class="tt-btn" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button><button type="button" class="tt-btn quiet" onclick="markHandledUi('${l.id}', ${escapeHtml(JSON.stringify(step.text))})">Done</button></span>` : ''}</div>`);
 
   // Everything that needs a person, with the action that settles it.
   const attn = attentionFor(l).filter(a => a.key !== 'ai_suggestion' && !(stepIsTeam && STEP_KEYS.has(a.key)));
   if(attn.length){
-    parts.push(`<div class="st-attn">${attn.map(a => {
+    const rows = attn.map(a => {
       const btns = [];
       if(a.key === 'visit_outcome') btns.push(`<button type="button" class="tt-btn" onclick="markVisitedUi('${l.id}')">They visited</button>`);
       // A campaign reply is answered by talking to them. An opt-out, "stop offers" or "not this
@@ -4398,21 +4510,24 @@ function renderStandSection(l){
         if(tel) btns.push(`<a class="tt-btn" href="tel:${escapeHtml(tel)}" onclick="noteCallStarted('${l.id}')">📞 Call</a>`);
         if(wa) btns.push(`<a class="tt-btn" href="${escapeHtml(wa)}" target="_blank" rel="noopener">💬 WhatsApp</a>`);
       }
-      if(a.key.startsWith('signal:') || ['campaign_reply','waiting_for_team','escalated','flagged','promise_overdue','team_owes','window_closing','followup_overdue','visit_unscheduled','feedback_due','negotiation_stalled','hold_due','lead_silent','visit_outcome'].includes(a.key)) btns.push(`<button type="button" class="tt-btn" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button>`);
+      if(a.key.startsWith('signal:') || ['campaign_reply','waiting_for_team','escalated','flagged','promise_overdue','team_owes','window_closing','followup_overdue','visit_unscheduled','feedback_due','negotiation_stalled','hold_due','lead_silent','visit_outcome'].includes(a.key)) if(!stepIsTeam || a.key === 'campaign_reply') btns.push(`<button type="button" class="tt-btn" onclick="openFollowUpLogModal('${l.id}')">Log follow-up</button>`);
       if(a.key === 'stale') btns.push(`<button type="button" class="tt-btn" onclick="changeStage('${l.id}','${stageIdForKey('lost')}')">Close as lost</button>`);
       btns.push(`<button type="button" class="tt-btn quiet" onclick="markHandledUi('${l.id}', ${escapeHtml(JSON.stringify(a.label))})">Handled</button>`);
       return `<div class="st-item ${a.severity}">
         <div class="st-item-main"><div class="st-item-t">${escapeHtml(a.label)}</div>${a.detail ? `<div class="st-item-d">${escapeHtml(a.detail)}</div>` : ''}</div>
         <div class="st-item-acts">${btns.join('')}</div>
       </div>`;
-    }).join('')}</div>`);
+    });
+    // Most urgent first (computeAttention sorts): two on show, the rest one tap away.
+    const rest = rows.length > 3 ? rows.splice(2) : [];
+    parts.push(`<div class="st-attn">${rows.join('')}${rest.length ? `<details class="st-more"${standMoreOpen.has(l.id) ? ' open' : ''} ontoggle="standMoreOpen[this.open?'add':'delete']('${l.id}')"><summary>${rest.length} more to look at</summary>${rest.join('')}</details>` : ''}</div>`);
   }
 
   if(ai.suggestion && ai.suggestion.stage && stageKeyOfId(l.stageId) !== ai.suggestion.stage){
     const def = P.stageDef(ai.suggestion.stage);
     parts.push(`<div class="st-suggest">
-      <div><b>🤖 AI suggests: ${escapeHtml(def ? def.name : ai.suggestion.stage)}</b><div class="st-item-d">${escapeHtml(ai.suggestion.evidence || '')}${ai.suggestion.why ? ` · not moved automatically: ${escapeHtml(ai.suggestion.why)}` : ''}</div></div>
-      <div class="st-item-acts"><button type="button" class="tt-btn" onclick="acceptAiSuggestion('${l.id}')">Move</button><button type="button" class="tt-btn quiet" onclick="dismissAiSuggestion('${l.id}')">Dismiss</button></div>
+      <div class="st-item-main"><div class="st-item-t"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI suggests: ${escapeHtml(def ? def.name : ai.suggestion.stage)}</div><div class="st-item-d">${escapeHtml(ai.suggestion.evidence || '')}${ai.suggestion.why ? ` · not moved automatically: ${escapeHtml(ai.suggestion.why)}` : ''}</div></div>
+      <div class="st-item-acts"><button type="button" class="tt-btn" onclick="acceptAiSuggestion('${l.id}')">Move to ${escapeHtml(def ? def.name : ai.suggestion.stage)}</button><button type="button" class="tt-btn quiet" onclick="dismissAiSuggestion('${l.id}')">Keep ${escapeHtml(stage ? stage.name : 'as is')}</button></div>
     </div>`);
   }
   if(ai.lastMove && Date.now() - ai.lastMove.at < 7*86400000 && l.stageId === stageIdForKey(ai.lastMove.to)){
@@ -4460,6 +4575,10 @@ function cmpSectionEl(){
   sec.id = 'dpCmpSec';
   sec.hidden = true;
   before.parentNode.insertBefore(sec, before);
+  // On a wide screen its place is under the lead's details, not beside the matches.
+  const cols = document.getElementById('dpCols'), info = document.getElementById('dpInfoSec');
+  if(cols && info) info.after(sec);
+  renderLeadTabs();
   return sec;
 }
 // "No messages at all" includes no offers, so while it is on the offers switch shows on and rests.
@@ -4482,6 +4601,7 @@ function cmpMeansOf(e, m){
   return e.action === 'ack' && /visit|remind|confirm/i.test(`${e.template || ''} ${e.name || ''}`) ? 'Confirmed the visit' : m.means;
 }
 function renderCampaignSection(l){
+  if(l && l.id === currentDetailId) renderLeadWant(l);
   const sec = cmpSectionEl();
   if(!sec) return;
   const log = (Array.isArray(l.campaignLog) ? l.campaignLog : []).filter(e => e && (e.name || e.template));
@@ -4519,7 +4639,7 @@ function renderCampaignSection(l){
   const more = log.length > CMP_LOG_SHOWN
     ? `<button type="button" class="cmpl-more" onclick="toggleCampaignLog('${l.id}')">${expanded ? 'Show fewer' : `Show all ${log.length}`}</button>` : '';
   const sent = log.length, replied = log.filter(e => e.status === 'replied').length;
-  sec.innerHTML = `<div class="sec-title">📣 WhatsApp campaigns</div>
+  sec.innerHTML = `<div class="sec-title"><span class="sec-ico t-green" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span><span class="sec-t">WhatsApp campaigns</span></div>
     ${optedOut ? `<div class="cmpl-optout" role="note">🚫 <b>Not messaged on WhatsApp.</b> ${escapeHtml(waOptOutWhy(l))}. Campaigns leave this lead out.</div>`
       : noOffers ? `<div class="cmpl-optout mk" role="note">🔕 <b>No offers.</b> ${escapeHtml(waOptOutWhy(l, 'marketing'))}. Visit reminders and feedback messages still go.</div>` : ''}
     ${l.siteVisitConfirmedAt ? `<div class="cmpl-confirmed">✓ Confirmed the visit by WhatsApp · <span title="${escapeHtml(fmtWhen(l.siteVisitConfirmedAt))}">${escapeHtml(fmtDay(l.siteVisitConfirmedAt))}</span></div>` : ''}
@@ -4838,11 +4958,11 @@ function onPropertyKeydown(e){
 
 function openAddLeadModal(){
   lModalMode='add'; lModalEditId=null;
-  document.getElementById('lmTitle').textContent='Add New Lead';
+  document.getElementById('lmTitle').textContent='Add New Lead'; document.getElementById('lmSaveBtn').textContent='✓ Save Enquiry';
   document.getElementById('lmChannel').value='';
   renderStageOptions('');
   document.getElementById('lmName').value='';
-  document.getElementById('lmPhone').value='';
+  document.getElementById('lmPhone').value=''; document.getElementById('lmPhone').readOnly = false;
   document.getElementById('lmEmail').value='';
   renderEnquiryTypeOptions('');
   hideNewTypeRow();
@@ -4857,15 +4977,21 @@ function openAddLeadModal(){
   document.getElementById('lmErr').classList.remove('show');
   document.getElementById('lModal').classList.add('open');
 }
+// Editing: Enter in a one-line field saves. (Adding a lead keeps its button: a half-typed lead is easy to make.)
+function leadFieldKey(e){
+  if(e.key !== 'Enter' || e.isComposing || lModalMode !== 'edit' || !['lmName','lmPhone','lmEmail','lmBudget'].includes(e.target.id)) return;
+  e.preventDefault(); saveLeadModal();
+}
 function openEditLeadModal(id){
   const l = leads.find(x=>x.id===id);
   if(!l) return;
   lModalMode='edit'; lModalEditId=id;
-  document.getElementById('lmTitle').textContent='Edit Lead';
+  document.getElementById('lmTitle').textContent='Edit Lead'; document.getElementById('lmSaveBtn').textContent='✓ Save';
   document.getElementById('lmChannel').value=l.channel||'';
   renderStageOptions(l.stageId||'');
   document.getElementById('lmName').value=l.name||'';
   document.getElementById('lmPhone').value=l.phone||'';
+  document.getElementById('lmPhone').readOnly = !!(window.crmFirebase && window.crmFirebase.isAgent && window.crmFirebase.isAgent());   // the server refuses it
   document.getElementById('lmEmail').value=l.email||'';
   renderEnquiryTypeOptions(l.enquiryType||'');
   hideNewTypeRow();
@@ -4937,11 +5063,14 @@ function readLeadForm(){
     followUpAt: null
   };
 
-  if(!form.channel){ showErr('Please select a channel.'); return null; }
+  // Editing: what the lead never had (an Instagram lead's phone) must not block putting one field right.
+  const was = lModalMode === 'edit' ? leads.find(x => x.id === lModalEditId) : null;
+  const need = f => !form[f] && (!was || was[f]);
+  if(need('channel')){ showErr('Please select a channel.'); return null; }
   if(!form.name){ showErr('Name is required.'); return null; }
-  if(!form.phone){ showErr('Phone number is required.'); return null; }
-  if(!form.enquiryType || form.enquiryType==='__add_new__'){ showErr('Please select an enquiry type.'); return null; }
-  if(!form.propertyInterest){ showErr('Property / Locality is required.'); return null; }
+  if(need('phone')){ showErr('Phone number is required.'); return null; }
+  if(need('enquiryType') || form.enquiryType==='__add_new__'){ showErr('Please select an enquiry type.'); return null; }
+  if(need('propertyInterest')){ showErr('Property / Locality is required.'); return null; }
   const invProp = isPropertyEnquiryType(form.enquiryType) ? resolveInventoryProperty(form.propertyInterest) : null;
   form.propertyId = invProp ? invProp.id : null;
 
@@ -5243,6 +5372,7 @@ function confirmDuplicateUpdate(){
 function deleteLead(id){
   const l = leads.find(x=>x.id===id);
   if(!l) return;
+  if(window.crmFirebase && window.crmFirebase.isAgent && window.crmFirebase.isAgent()){ showToast('Ask an admin to delete a lead'); return; }
   if(!confirm(`Delete lead "${l.name}"? This cannot be undone.`)) return;
   if(window.PinActivity) window.PinActivity.log('lead-delete', { ft: 'lead', fi: l.id, fn: l.name });
   leads = leads.filter(x=>x.id!==id);
@@ -5393,10 +5523,13 @@ function healLeadRow(l){
 // An unsent note belongs to the lead it was typed on: switching leads keeps it with that lead
 // (and brings it back on return) — never carried over to, and saved on, the next lead.
 const noteDrafts = new Map();
+let noteDraftBack = null;   // just opened: put its picked day back once the fields are drawn
 function stashNoteDraft(){
   const inp = document.getElementById('noteInput');
   if(!inp || !currentDetailId) return;
-  if(inp.value.trim()) noteDrafts.set(currentDetailId, inp.value); else noteDrafts.delete(currentDetailId);
+  // A day picked and not saved yet is part of the draft.
+  const when = noteFuChanged() ? [document.getElementById('noteFollowUpDate').value, document.getElementById('noteFollowUpTime').value] : null;
+  if(inp.value.trim() || when) noteDrafts.set(currentDetailId, { text: inp.value, when, from: document.getElementById('noteFollowUpDate').dataset.shownFor || '' }); else noteDrafts.delete(currentDetailId);
 }
 // The lead's number under the name: tap to call (on a phone), or copy it.
 function prettyPhone(raw){
@@ -5404,6 +5537,16 @@ function prettyPhone(raw){
   if(d.length === 10) return '+91 ' + d.slice(0, 5) + ' ' + d.slice(5);
   if(d.length === 12 && d.startsWith('91')) return '+91 ' + d.slice(2, 7) + ' ' + d.slice(7);
   return s;
+}
+function renderDetailName(l){
+  const name = String(l.name || '');
+  document.getElementById('dpName').textContent = name;
+  const h = document.getElementById('dpHdrName'); if(h) h.textContent = name;
+  const a = document.getElementById('dpAvatar');
+  if(a){
+    const w = name.split(/\s+/).map(x => x.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+    a.textContent = w.length ? ([...w[0]][0] + (w.length > 1 ? [...w[w.length - 1]][0] : '')).toUpperCase() : '#';
+  }
 }
 function renderDetailPhone(l){
   const box = document.getElementById('dpPhone');
@@ -5425,15 +5568,16 @@ function openDetail(id){
   if(currentDetailId !== id){
     stashNoteDraft();
     const inp = document.getElementById('noteInput');
-    if(inp) inp.value = noteDrafts.get(id) || '';
+    if(inp) inp.value = (noteDrafts.get(id) || {}).text || '';
     if(typeof hideMentionMenu === 'function') hideMentionMenu();
-  }
+  } else stashNoteDraft();   // drawn again in place (an edit was saved): the picked day stays too
+  noteDraftBack = id;
   currentDetailId = id;
   if(window.PinActivity) window.PinActivity.focus('lead', id, l.name);   // team activity: time on this lead
   // Collect any accept/decline that came in since this lead was last looked at.
   refreshVisitReplies(id);
   healLeadRow(l);
-  document.getElementById('dpName').textContent = l.name;
+  renderDetailName(l);
   renderDetailPhone(l);
   const sub =
     l.source==='meta' ? 'Lead via Meta (Facebook/Instagram) Ads'
@@ -5459,7 +5603,8 @@ function openDetail(id){
   if(waUrl) waBtn.href = waUrl;
   // For a TailorTalk lead this opens the agent's OWN WhatsApp, not the business number the
   // lead has been chatting with — say so, because the message won't be in TailorTalk's chat.
-  waBtn.innerHTML = isTtLead(l) ? '💬 WhatsApp<span class="dp-wa-mine"> from my phone</span>' : '💬 WhatsApp';
+  waBtn.innerHTML = '<i class="fa-brands fa-whatsapp" aria-hidden="true"></i><span class="dp-act-n">WhatsApp</span>' + (isTtLead(l) ? '<span class="dp-wa-mine"> from my phone</span>' : '');
+  waBtn.setAttribute('aria-label', isTtLead(l) ? 'WhatsApp from my phone' : 'WhatsApp');
   // The business number's own thread, which the button above is NOT.
   const ttBtn = document.getElementById('dpTtBtn');
   if(ttBtn){
@@ -5497,6 +5642,12 @@ function openDetail(id){
 
   renderNotes(l);
   renderNoteFollowUpFields(l);
+  if(noteDraftBack === l.id){
+    // Not when someone moved the follow-up meanwhile, or the day has passed: the note comes back without it.
+    const d = noteDrafts.get(l.id) || {}, when = d.when;
+    if(when && d.from === String(l.followUpAt || '') && !(when[0] && parseFollowUpRaw(when[0], when[1]) <= Date.now())){ document.getElementById('noteFollowUpDate').value = when[0]; document.getElementById('noteFollowUpTime').value = when[1]; syncNoteBar(); }
+    noteDraftBack = null;
+  }
   renderDetailsSentToggle(l);
   renderHistory(l);
   if(window.AppNav && window.AppNav.openLayer) window.AppNav.openLayer('dp', leadBack);   // Back closes the lead
@@ -5519,15 +5670,41 @@ function openDetail(id){
 }
 
 // Lead Info block — its own function so a TailorTalk update can refresh it on an open lead.
+// What they want, beside their name — and, before anything else, that they asked not to be messaged:
+// the switches for that are in the details, which can be behind a tab.
+function renderLeadWant(l){
+  const want = document.getElementById('dpWant');
+  if(!want) return;
+  const stop = waOptedOut(l) ? 'No WhatsApp messages' : waNoOffers(l) ? 'No WhatsApp offers' : '';
+  // Each one opens Edit on itself: a wrong budget is put right where it is read.
+  const ro = !!(window.crmFirebase && window.crmFirebase.isReadOnly && window.crmFirebase.isReadOnly(l.id));
+  const asks = !ro && !isSellerLead(l) && !isBusinessLead(l);
+  const chip = ([ico, v, field, cls]) => { const inner = `<i class="${ico}" aria-hidden="true"></i>${escapeHtml(v)}`;
+    return ro ? `<span class="${cls}">${inner}</span>` : `<button type="button" class="${cls}" title="Change" onclick="editLeadField('${l.id}','${field}')">${inner}</button>`; };
+  want.innerHTML = (stop ? `<span class="stop"><i class="fa-solid fa-ban" aria-hidden="true"></i>${stop}</span>` : '')
+    + [['fa-solid fa-house', l.propertyInterest || (asks && 'Add what they want'), 'lmInterest', l.propertyInterest ? '' : 'add'],
+       ['fa-solid fa-indian-rupee-sign', l.budget || (asks && 'Add budget'), 'lmBudget', l.budget ? '' : 'add'],
+       ['fa-regular fa-circle-question', l.enquiryType, 'lmEnquiryType', 'type']]
+      .filter(x => x[1]).map(chip).join('');
+}
+// Opens Edit on the one field that is wrong or missing.
+function editLeadField(id, fieldId){
+  openEditLeadModal(id);
+  setTimeout(() => { const f = document.getElementById(fieldId); if(f){ f.focus(); f.scrollIntoView({ block:'center' }); } }, 60);
+}
 function renderDetailInfo(l){
+  const agent = !!(window.crmFirebase && window.crmFirebase.isAgent && window.crmFirebase.isAgent());
+  const row = (label, html, field) => `<div class="info-b"><div class="info-b-l">${label}</div><div class="info-b-v">${html || '<span class="info-none">Not given</span>'}</div>
+    ${agent && field === 'lmPhone' ? '' : `<button type="button" class="info-edit" onclick="editLeadField('${l.id}','${field}')" aria-label="${html ? 'Edit' : 'Add'} ${label.toLowerCase()}">${html ? '<i class="fa-solid fa-pen" aria-hidden="true"></i>' : 'Add'}</button>`}</div>`;
+  renderLeadWant(l);
   const infoHtml = `
     ${l.channel?`<div class="info-b"><div class="info-b-l">Channel</div><div class="info-b-v">${channelLabel(l.channel)}</div></div>`:''}
-    ${l.phone?`<div class="info-b"><div class="info-b-l">Phone</div><div class="info-b-v"><a href="tel:${encodeURIComponent(l.phone)}">${escapeHtml(l.phone)}</a></div></div>`:''}
-    ${l.email?`<div class="info-b"><div class="info-b-l">Email</div><div class="info-b-v"><a href="mailto:${encodeURIComponent(l.email)}">${escapeHtml(l.email)}</a></div></div>`:''}
+    ${row('Phone', l.phone && `<a href="tel:${encodeURIComponent(l.phone)}">${escapeHtml(l.phone)}</a>`, 'lmPhone')}
+    ${row('Email', l.email && `<a href="mailto:${encodeURIComponent(l.email)}">${escapeHtml(l.email)}</a>`, 'lmEmail')}
     ${!l.phone && isTtLead(l) && l.tt.handle?`<div class="info-b"><div class="info-b-l">Instagram</div><div class="info-b-v"><a href="https://instagram.com/${encodeURIComponent(l.tt.handle)}" target="_blank" rel="noopener">@${escapeHtml(l.tt.handle)}</a></div></div>`:''}
-    ${l.enquiryType?`<div class="info-b"><div class="info-b-l">Enquiry Type</div><div class="info-b-v">${escapeHtml(l.enquiryType)}</div></div>`:''}
-    ${l.propertyInterest?`<div class="info-b highlight"><div class="info-b-l">Property / Locality</div><div class="info-b-v">${escapeHtml(l.propertyInterest)}</div></div>`:''}
-    ${l.budget?`<div class="info-b highlight"><div class="info-b-l">Budget</div><div class="info-b-v">${escapeHtml(l.budget)}</div></div>`:''}
+    ${row('Enquiry type', escapeHtml(l.enquiryType || ''), 'lmEnquiryType')}
+    ${row('Property / Locality', escapeHtml(l.propertyInterest || ''), 'lmInterest')}
+    ${row('Budget', escapeHtml(l.budget || ''), 'lmBudget')}
     ${l.formId?`<div class="info-b"><div class="info-b-l">Meta Form ID</div><div class="info-b-v">${escapeHtml(l.formId)}</div></div>`:''}
     ${l.adId?`<div class="info-b"><div class="info-b-l">Meta Ad ID</div><div class="info-b-v">${escapeHtml(l.adId)}</div></div>`:''}
     <div class="info-b pl-row" id="dpPropLinks">${propertyLinksInner(l)}</div>
@@ -5681,7 +5858,7 @@ function unlinkProperty(leadId, propertyId){
   l.updatedAt = now; l.updatedBy = currentUserEmail || l.updatedBy || null; l.lastActionType = 'field';
   persistLead(l);
   renderPropertyLinks(leadId);
-  if(currentDetailId === leadId) renderHistory(l);
+  if(currentDetailId === leadId){ renderHistory(l); renderMatchingProperties(l); }   // it can be linked again
 }
 // crm.html?propertyId=ANR003 (from Property Intelligence and property pages): only the leads
 // linked to that property, until the chip is cleared.
@@ -5720,7 +5897,7 @@ function openPendingLead(){
     openDetail(id);
     if(window.__openAtFollowup){
       window.__openAtFollowup = false;
-      setTimeout(() => { const f = document.getElementById('dpFuSpotlight'); if(f){ f.scrollIntoView({ block:'center' }); const b = f.querySelector('button, input, select'); if(b) b.focus(); } }, 300);
+      setTimeout(() => { const f = document.getElementById('dpFuSpotlight'); if(f){ f.scrollIntoView({ block:'center' }); const b = f.querySelector('.done') || document.querySelector('#dpStand .st-step button') || document.getElementById('noteInput'); if(b) b.focus({ preventScroll: true }); } }, 300);
     }
   } else if(leadsFromServer || ++pendingLeadTries > 40){
     // The server's own list has it or not: say so now, not after forty redraws (forty minutes).
@@ -5849,7 +6026,7 @@ function renderMatchingProperties(l){
   // A vendor or a collaboration is neither, and gets no section at all.
   if(!window.PinMatch.isBuyerLead(l)){ sec.hidden = true; return; }
   sec.hidden = false;
-  setMatchSectionTitle('🎯 Properties for this buyer');
+  setMatchSectionTitle('Properties for this buyer');
   PinMatchPanel.busy(el, 'Scoring the inventory against this requirement…');
 
   loadInventory().then(list => {
@@ -5873,6 +6050,7 @@ function renderMatchingProperties(l){
       includeVetoed: true, includeSeen: true, minPct: 40, limit: 40
     });
     const live = matches.filter(m => !m.vetoed).length;
+    setLeadTabCount('match', live);
     // An agent: where they stand with each property — theirs, shared with them, asked for, refused,
     // or only a summary — and "Request details" right on the row, for this client.
     const asAgent = !!(window.crmFirebase && window.crmFirebase.isAgent && window.crmFirebase.isAgent());
@@ -5885,6 +6063,7 @@ function renderMatchingProperties(l){
       return '🔒 Summary only';
     };
     PinMatchPanel.render(el, matches, {
+      fold: true,
       title: live === 1 ? '1 property worth sending' : `${live} properties worth sending`,
       subtitle: `out of ${list.length} in the inventory`,
       empty: 'Nothing in the inventory fits this requirement yet. The ruled-out list below says why for each one'
@@ -5895,13 +6074,13 @@ function renderMatchingProperties(l){
         sub: [
           m.p.location, m.p.config,
           m.property.priceLo != null ? PinMatch.priceLabel(m.property) : m.p.startingPrice,
-          m.alreadyShared ? '· already shared with them' : '',
+          m.alreadyShared ? '· already linked or shared' : '',
           agentState(m.p)
         ].filter(Boolean).join(' · '),
         actions: [
           { id:'open', key:m.p.id, label:'Open property →', href:'dashboard.html?property=' + encodeURIComponent(m.p.id), blank:true, primary:!(asAgent && m.p._access === 'summary' && !m.p._pending) },
           asAgent && m.p._access === 'summary' && !m.p._pending ? { id:'request', key:m.p.id, label: m.p._refused ? 'Ask again' : 'Request details', primary:true } : null,
-          m.alreadyShared || (asAgent && m.p._access === 'summary') ? null : { id:'link', key:m.p.id, label:'Link to this lead' }
+          m.alreadyShared || (window.crmFirebase && window.crmFirebase.isReadOnly && window.crmFirebase.isReadOnly(l.id)) || (asAgent && m.p._access === 'summary') ? null : { id:'link', key:m.p.id, label:'Link to this lead' }
         ].filter(Boolean)
       }),
       onAction: (act, key) => {
@@ -5927,7 +6106,15 @@ function renderMatchingProperties(l){
         // Reuses the existing link path, so a property linked from here is
         // indistinguishable from one linked by hand — same history entry,
         // same automation rules.
-        if(act === 'link' && typeof linkProperty === 'function') linkProperty(l.id, key);
+        if(act === 'link'){
+          const btn = [...el.querySelectorAll('[data-pm-act="link"]')].find(b => b.getAttribute('data-pm-key') === String(key));
+          if(btn && btn.getAttribute('aria-disabled') === 'true') return;
+          linkProperty(l.id, key);
+          const now = leads.find(x => x.id === l.id);
+          if(!now || !(now.propertyCodes || []).includes(key)) return;   // refused (read only), and said so
+          if(btn){ btn.setAttribute('aria-disabled', 'true'); btn.textContent = '✓ Linked'; }
+          showToast('✓ Linked — see Details to remove it');
+        }
       }
     });
     renderMatchMore(l, 'buyer');
@@ -5937,8 +6124,11 @@ function renderMatchingProperties(l){
 // The section heading changes with the question being answered, so the same
 // box never says "Properties for this buyer" above a list of people.
 function setMatchSectionTitle(text){
-  const t = document.querySelector('#dpMatchSec .sec-title');
+  const t = document.querySelector('#dpMatchSec .sec-t');
   if(t) t.textContent = text;
+  const tab = document.querySelector('#dpTab-match span');
+  if(tab) tab.textContent = /^Buyers/.test(text) ? 'Buyers' : 'Properties';
+  setLeadTabCount('match', 0);   // until this lead's own matches are in
 }
 
 // ═══════ BUYERS WAITING FOR AN OWNER'S PROPERTY ═══════
@@ -5956,7 +6146,7 @@ function renderWaitingBuyersForOwner(l){
   const el = document.getElementById('dpMatch');
   if(!sec || !el) return;
   sec.hidden = false;
-  setMatchSectionTitle('🙋 Buyers waiting for a property like this');
+  setMatchSectionTitle('Buyers waiting for a property like this');
 
   const owner = PinMatch.ownerPropertyProfile(l);
   // Nothing usable about the property yet. Say what would unlock it — for a
@@ -5979,6 +6169,7 @@ function renderWaitingBuyersForOwner(l){
     });
     const live = matches.filter(m => !m.vetoed).length;
     PinMatchPanel.render(el, matches, {
+      fold: true,
       title: live === 0 ? 'No buyer is waiting for this yet'
         : live === 1 ? '1 buyer is already waiting' : `${live} buyers are already waiting`,
       subtitle: live ? 'worth saying out loud when you pitch for the listing' : '',
@@ -6147,8 +6338,36 @@ function renderNoteFollowUpFields(l){
   // these fields — not because the lead's follow-up moved meanwhile (the AI, a teammate).
   d.dataset.shown = String(parseFollowUpRaw(d.value, t.value) || '');
   d.dataset.shownFor = String(l.followUpAt || '');
-  const actions = document.getElementById('noteFuActions');
-  if(actions) actions.style.display = l.followUpAt ? 'flex' : 'none';
+  syncNoteBar();
+}
+// Enter saves; Shift+Enter is a new line. On a touch keyboard Enter is the only new line there is.
+function noteKey(e){
+  if(e.key !== 'Enter' || e.shiftKey || e.isComposing || mentionMenuOpen() || matchMedia('(pointer:coarse)').matches) return;
+  e.preventDefault(); addNote();
+}
+// The header's Note button: the note box, from anywhere on the page.
+function goToNote(){
+  if(convSheetOpen) toggleConversationPane();
+  const inp = document.getElementById('noteInput'); if(!inp) return;
+  // A phone's keyboard takes half the screen: the text box at the top, so Add note stays in sight.
+  (matchMedia('(pointer:coarse)').matches ? inp.closest('.note-add') : inp.closest('.note-sec')).scrollIntoView({ block:'start' });
+  inp.focus({ preventScroll:true });
+}
+// What Save will do, said before it is pressed: the note, the follow-up, or both.
+function noteFuChanged(){
+  const d = document.getElementById('noteFollowUpDate'), t = document.getElementById('noteFollowUpTime');
+  return !!d && String(parseFollowUpRaw(d.value, t.value) || '') !== (d.dataset.shown || '');
+}
+function syncNoteBar(){
+  const inp = document.getElementById('noteInput'), btn = document.getElementById('noteSaveBtn'), hint = document.getElementById('noteFuHint');
+  const d = document.getElementById('noteFollowUpDate'), t = document.getElementById('noteFollowUpTime');
+  if(!inp || !btn || !hint || !d || !t) return;
+  const text = !!inp.value.trim(), moved = noteFuChanged(), at = parseFollowUpRaw(d.value, t.value);
+  btn.textContent = moved ? (text ? 'Add note + follow-up' : 'Save follow-up') : 'Add note';
+  const say = halfDate('noteFollowUpDate','noteFollowUpTime') ? HALF_DATE : moved ? (at ? `Follow-up will be ${fmtDue(at)}` : 'The follow-up will be removed')
+    : d.value ? 'Follow-up stays as it is' : '';
+  if(hint.textContent !== say) hint.textContent = say;
+  hint.classList.toggle('moved', moved);
 }
 function parseFollowUpRaw(dateStr, timeStr){
   if(!dateStr) return null;
@@ -6160,6 +6379,28 @@ function parseFollowUpRaw(dateStr, timeStr){
 // wipes the date the way a bare "mark done" would. removeFollowUp() below
 // stays fully separate for when a lead genuinely needs no more follow-up.
 let fuLogLeadId = null;
+let fuLogOpened = null;   // the follow-up when the box opened, and whether it was still ahead: typing must not outlast it
+let fuLogNone = false;   // "No follow-up" was tapped
+// What an untouched date means here: a follow-up still ahead stays — "confirmed our 5pm call" must not
+// delete the 5pm call (until 3 Dec 2026 a blank date silently did). One already due is the one being
+// logged: it closes.
+function fuLogKeeps(l){
+  if(!l || fuLogNone || !l.followUpAt) return false;
+  return fuLogOpened && fuLogOpened.id === l.id && fuLogOpened.at === l.followUpAt ? fuLogOpened.ahead : l.followUpAt > Date.now();
+}
+// A date half typed ("__/12/2026") or impossible (31 Nov) reads as empty: never taken as "no date".
+function halfDate(...ids){ return ids.some(id => { const e = document.getElementById(id); return !!(e && e.validity && e.validity.badInput); }); }
+const HALF_DATE = 'Finish the date and time, or clear them';
+function syncFuLog(){
+  const l = leads.find(x=>x.id===fuLogLeadId), hint = document.getElementById('fuLogHint');
+  if(!l || !hint) return;
+  const at = parseFollowUpRaw(document.getElementById('fuLogDate').value, document.getElementById('fuLogTime').value);
+  if(at) fuLogNone = false;
+  hint.textContent = halfDate('fuLogDate','fuLogTime') ? HALF_DATE : at ? `Next follow-up will be ${fmtDue(at)}`
+    : fuLogKeeps(l) ? `The follow-up (${fmtDue(l.followUpAt)}) stays.`
+    : l.followUpAt ? (fuLogNone ? 'The follow-up will be removed.' : `The overdue follow-up will be closed, with no next one.`)
+    : 'No follow-up will be set.';
+}
 function openFollowUpLogModal(leadId, title){
   const l = leads.find(x=>x.id===leadId);
   if(!l) return;
@@ -6170,6 +6411,7 @@ function openFollowUpLogModal(leadId, title){
   document.getElementById('fuLogNote').value = '';
   document.getElementById('fuLogDate').value = '';
   document.getElementById('fuLogTime').value = '';
+  fuLogNone = false; fuLogOpened = { id: l.id, at: l.followUpAt || null, ahead: l.followUpAt > Date.now() }; syncFuLog();
   document.getElementById('fuLogErr').classList.remove('show');
   document.getElementById('fuLogModal').classList.add('open');
   document.getElementById('fuLogNote').focus();
@@ -6207,17 +6449,18 @@ function setFuIn(dateId, timeId, spec){
   // A day preset leaves the time alone: "next week" has no hour in it, and
   // overwriting a time the agent already chose would be rude.
 }
-function setFuLogPreset(days){ setFuIn('fuLogDate','fuLogTime', days===null ? null : { days }); }
-function setFuLogHours(hours){ setFuIn('fuLogDate','fuLogTime', { hours }); }
+function setFuLogPreset(days){ setFuIn('fuLogDate','fuLogTime', days===null ? null : { days }); fuLogNone = days===null; syncFuLog(); }
+function setFuLogHours(hours){ setFuIn('fuLogDate','fuLogTime', { hours }); syncFuLog(); }
 // The same presets on the note row, where most follow-ups are actually set.
-function setNoteFuPreset(days){ setFuIn('noteFollowUpDate','noteFollowUpTime', days===null ? null : { days }); }
-function setNoteFuHours(hours){ setFuIn('noteFollowUpDate','noteFollowUpTime', { hours }); }
+function setNoteFuPreset(days){ setFuIn('noteFollowUpDate','noteFollowUpTime', days===null ? null : { days }); syncNoteBar(); }
+function setNoteFuHours(hours){ setFuIn('noteFollowUpDate','noteFollowUpTime', { hours }); syncNoteBar(); }
 function saveFollowUpLog(){
   const l = leads.find(x=>x.id===fuLogLeadId);
   if(!l) return;
   const errBox = document.getElementById('fuLogErr');
   errBox.classList.remove('show');
 
+  if(halfDate('fuLogDate','fuLogTime')){ errBox.textContent = HALF_DATE; errBox.classList.add('show'); return; }
   const noteText = document.getElementById('fuLogNote').value.trim();
   const dateStr = document.getElementById('fuLogDate').value;
   const timeStr = document.getElementById('fuLogTime').value;
@@ -6227,7 +6470,7 @@ function saveFollowUpLog(){
     const r = computeFollowUpAt(dateStr, timeStr);
     if(r.error){ errBox.textContent = r.error; errBox.classList.add('show'); return; }
     followUpAt = r.value;
-  }
+  } else if(fuLogKeeps(l)) followUpAt = l.followUpAt;
 
   const now = Date.now();
   const prevFollowUpAt = l.followUpAt;
@@ -6241,19 +6484,21 @@ function saveFollowUpLog(){
   const landed = noteText ? logNote(l, { id:'n'+now, text: noteText, createdAt: now, by: currentUserEmail || null }) : null;
   addHistory(l, dateChanged && !followUpAt ? 'followup-removed' : 'followed-up',
     `Followed up${nextBit}`);
-  l.followUpAt = followUpAt;
-  l.followUpBy = currentUserEmail || 'team'; l.followUpSetAt = now; l.followUpNote = null;
+  if(dateChanged || !followUpAt){
+    l.followUpAt = followUpAt;
+    l.followUpBy = currentUserEmail || 'team'; l.followUpSetAt = now; l.followUpNote = null;
+  }
   l.updatedAt = now;
   l.updatedBy = currentUserEmail || l.updatedBy || null;
   l.lastActionType = 'followed-up';
   persistLead(l);
   closeFollowUpLogModal();
   refreshAll();
-  showToast(followUpAt ? '✓ Logged — next follow-up set' : '✓ Logged — no further follow-up');
+  showToast(followUpAt ? (dateChanged ? '✓ Logged — next follow-up set' : '✓ Logged — the follow-up stays as it is') : '✓ Logged — no further follow-up');
   // What was said on the call is evidence too, so the AI reads it the same way
   // it reads a note typed into the lead.
   if(landed) landed.then(() => nudgeAiAfterNote(l.id));
-  if(currentDetailId===l.id){ renderNotes(l); renderNoteFollowUpFields(l); renderFollowUpSpotlight(l); renderHistory(l); }
+  if(currentDetailId===l.id){ renderNotes(l); if(dateChanged || !noteFuChanged()) renderNoteFollowUpFields(l); renderFollowUpSpotlight(l); renderHistory(l); renderStandSection(l); }
 }
 function removeFollowUp(leadId){
   const l = leads.find(x=>x.id===leadId);
@@ -6268,12 +6513,14 @@ function removeFollowUp(leadId){
   persistLead(l);
   refreshAll();
   showToast('Follow-up removed');
-  if(currentDetailId===leadId){ renderNoteFollowUpFields(l); renderFollowUpSpotlight(l); renderHistory(l); }
+  if(currentDetailId===leadId){ renderNoteFollowUpFields(l); renderStandSection(l); renderFollowUpSpotlight(l); renderHistory(l); }
 }
 function addNote(){
   const inp = document.getElementById('noteInput');
   const text = inp.value.trim();
-  if(!text) return;
+  if(halfDate('noteFollowUpDate','noteFollowUpTime')){ showToast(HALF_DATE); return; }
+  // A follow-up can be moved on its own: no note has to be made up to change a date.
+  if(!text && !noteFuChanged()){ inp.focus(); return; }
   const l = leads.find(x=>x.id===currentDetailId);
   if(!l) return;
 
@@ -6302,9 +6549,10 @@ function addNote(){
   const now = Date.now();
   const M = window.crmMentions;
   const mentioned = M ? M.mentionedEmails(text, teamRoster(), currentUserEmail) : [];
+  if(!text && nextFollowUpAt === currentAt){ renderNoteFollowUpFields(l); return; }
   const note = { id:'n'+now, text, createdAt: now, by: currentUserEmail || null };
   if(mentioned.length) note.mentions = mentioned;
-  const landed = logNote(l, note);
+  const landed = text ? logNote(l, note) : null;
   if(mentioned.length){
     // The latest mention of each person, on the lead itself — what their filter, card and digest read.
     l.mentions = { ...(l.mentions || {}) };
@@ -6324,7 +6572,8 @@ function addNote(){
   l.followUpAt = nextFollowUpAt;
   l.updatedAt = now;
   l.updatedBy = currentUserEmail || l.updatedBy || null;
-  l.lastActionType = 'note';
+  l.lastActionType = text ? 'note' : nextFollowUpAt ? 'followup' : 'followup-removed';
+  if(!text) showToast(nextFollowUpAt ? '✓ Follow-up saved' : 'Follow-up removed');
   inp.value=''; noteDrafts.delete(l.id);
   renderNotes(l);
   renderNoteFollowUpFields(l);
@@ -6332,7 +6581,8 @@ function addNote(){
   renderHistory(l);
   applyFilters();
   persistLead(l);
-  landed.then(() => nudgeAiAfterNote(l.id));
+  if(landed) landed.then(() => nudgeAiAfterNote(l.id));
+  renderStandSection(l);
 }
 // ═══════ @MENTIONS (crm-assets/mentions.js) ═══════
 // The team is the list in settings/{tenant}.team — set by the owner, never guessed from lead data
@@ -7370,7 +7620,7 @@ function onLayerOpened(el){
   const root = document.getElementById('appRoot');
   const f = focusablesIn(el);
   // Prefer the first real field over the close button, which is first in DOM.
-  const target = el.querySelector('.modal-body input:not([type=hidden]),.modal-body select,.modal-body textarea') || f[0];
+  const target = (el.id === 'dp' && document.getElementById('dpName')) || el.querySelector('.modal-body input:not([type=hidden]),.modal-body select,.modal-body textarea') || f[0];
   if(target) try{ target.focus({ preventScroll:true }); }catch(e){ target.focus(); }
   syncLayerState(root);
 }
@@ -7381,9 +7631,13 @@ function onLayerClosed(el){
   // Only restore if nothing else took focus meanwhile, and the element is still
   // in the document — otherwise focus silently falls to <body> and the user is
   // dropped at the top of the page.
-  if(prev && prev.isConnected && !topLayer()){
-    try{ prev.focus({ preventScroll:true }); }catch(e){}
-  }
+  const top = topLayer(), at = document.activeElement;
+  if(top && at && at !== document.body && top.contains(at) && at !== top) return;
+  // A dialog over the lead: back to what opened it, or (a save redraws it) to the lead's name — not
+  // to <body>, from where Tab walks the page behind the lead.
+  const to = prev && prev.isConnected && (!top || top.contains(prev)) && prev.getClientRects().length ? prev
+    : top && top.id === 'dp' ? document.getElementById('dpName') : null;
+  if(to){ try{ to.focus({ preventScroll:true }); }catch(e){} }
 }
 function syncLayerState(root){
   const any = openLayers().length > 0;
@@ -7414,6 +7668,7 @@ document.addEventListener('keydown', e => {
   // Escape already used by something smaller (the @mention list, a search box's popup) or by the
   // phone menu drawer: that is all it does — the lead behind stays open.
   if(e.key === 'Escape' && (e.defaultPrevented || document.body.classList.contains('rail-open'))) return;
+  if(e.key === 'Escape' && document.querySelector('#dpMenu:popover-open')){ e.preventDefault(); toggleDpMore(false); document.getElementById('dpMoreBtn').focus(); return; }
   if(e.key === 'Escape'){
     // Close only the topmost layer. Closing all of them meant that pressing
     // Escape in the Edit modal also closed the lead behind it, dumping you back

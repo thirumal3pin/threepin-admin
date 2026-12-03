@@ -273,3 +273,12 @@
 .pm-src.onboarded { border-style: solid; border-color: color-mix(in srgb, var(--pm-good) 45%, transparent); color: var(--pm-good); background: color-mix(in srgb, var(--pm-good) 7%, transparent); }
 .pm-next { color: var(--pm-ink-2); }
 @media (pointer: coarse) { .pm-btn { min-height: 44px; } }
+
+/* Done, but still focusable: a disabled button drops the keyboard's place. */
+.pm-btn[aria-disabled="true"] { cursor: default; color: var(--pm-good); }
+/* Reasons folded to one line (the lead page) */
+.pm-fold { margin-top: 10px; }
+.pm-fold > summary { cursor: pointer; font-size: 12px; line-height: 1.5; color: var(--pm-ink-2); min-height: 24px; }
+.pm-fb { margin-right: 10px; }
+.pm-fb.for b { color: var(--pm-good); }
+.pm-fb.against b { color: var(--pm-bad); }

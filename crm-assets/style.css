@@ -1525,6 +1525,9 @@ body.dp-resizing{cursor:col-resize;user-select:none;}
 .modal-err{color:var(--red);background:var(--red-bg);border:1px solid var(--red-line);border-radius:var(--r1);padding:9px 12px;margin-top:6px;font-size:12.5px;font-weight:600;display:none;}
 .modal-err.show{display:block;}
 .modal-ftr{display:flex;gap:10px;justify-content:flex-end;padding:16px 24px;border-top:1px solid var(--border);}
+/* What Save will do to the follow-up, beside Save: in sight with a phone's keyboard up. */
+.fu-log-ftr{flex-wrap:wrap;align-items:center;} #fuLogHint{flex:1 1 200px;font-size:13px;line-height:1.4;color:var(--ink2);}
+@media (max-width:720px){ #fuLogHint{flex-basis:100%;} }
 .modal-cancel{padding:9px 20px;border-radius:var(--r1);border:1.5px solid var(--border);background:transparent;color:var(--ink3);font-weight:600;font-size:13px;cursor:pointer;}
 .modal-cancel:hover{background:var(--bg2);color:var(--ink);}
 .modal-save{padding:9px 22px;border-radius:var(--r1);border:none;background:var(--brand);color:var(--on-brand,#14120F);font-weight:700;font-size:13px;cursor:pointer;transition:background .15s;}
@@ -2189,18 +2192,7 @@ body.dp-resizing{cursor:col-resize;user-select:none;}
   color: var(--ink3, #655E59); text-align: center;
 }
 .dp-act.tt { white-space: nowrap; }
-/* The lead header on a phone: Call, WhatsApp (and the chat) on their own row; Edit, Delete and
-   TailorTalk folded behind "⋯" — the row never scrolls sideways (only the board does). */
-.dp-more-btn { display: none; }
-@media (max-width:720px){
-  .dp-hdr { flex-wrap: wrap; row-gap: 10px; }
-  .dp-actions { flex: 1 1 100%; overflow: visible; flex-wrap: wrap; }
-  .dp-actions .dp-act { padding: 8px 10px; }
-  .dp-actions .dp-act-more { display: none; }
-  .dp-actions.more-open .dp-act-more:not([hidden]) { display: inline-flex; }
-  .dp-more-btn { display: inline-flex; justify-content: center; min-width: 40px; margin-left: auto; font-size: 16px; line-height: 1; }
-  .dp-wa-mine { display: none; }
-}
+/* The lead header and its "⋯" menu: see THE LEAD PAGE, at the end of this file. */
 
 /* ═══════ WHAT THE CLIENT ACTUALLY SENT ═══════
    Photos, brochures, voice notes and pinned locations were all rendering as
@@ -2477,3 +2469,258 @@ button.cmpl-name:hover{text-decoration:underline;}
 /* A lead shared with an agent to READ (another agent's client): nothing on it looks editable */
 #dp.lead-ro .note-add, #dp.lead-ro .note-fu-row, #dp.lead-ro .note-fu-actions, #dp.lead-ro .note-fu-quick, #dp.lead-ro .note-fu-hint { display: none !important; }
 #dp.lead-ro #dpStageSel { pointer-events: none; opacity: .6; }
+
+/* ═══════ THE LEAD PAGE (3 Dec 2026) ═══════
+   Every section its own white card with a tinted icon, on the grey page; one column, two or three by
+   the room the LEAD has (a container query — the conversation beside it and the side menu both take
+   room the screen's width knows nothing about). Scoped to #dp: the bot editor shares these names. */
+/* The lead covers the page: with always-visible scroll bars (a mouse on a Mac, Windows) the page's
+   reserved scroll bar showed as a bare strip down the right. */
+html:has(#dp.open){scrollbar-gutter:auto;}
+#dp .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+#dp .dp-body{container:lead / inline-size;padding:20px 24px 80px;scroll-padding-block:16px;}
+#dp .dp-body > .dp-page{max-width:var(--lead-w,820px);margin-inline:auto;}
+#dp .dp-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;}
+#dp .dp-col{display:flex;flex-direction:column;gap:16px;min-width:0;container:col / inline-size;}
+#dp .dp-col:empty{display:none;}
+/* How many columns is decided in one place: layoutLeadColumns() in app.js (860px and 1440px of lead). */
+#dp .dp-page:has(> .dp-cols[data-cols="2"]){--lead-w:1400px;}
+#dp .dp-cols[data-cols="2"]{grid-template-columns:minmax(340px,2fr) minmax(0,3fr);}
+#dp .dp-page:has(> .dp-cols[data-cols="3"]){--lead-w:2300px;}
+#dp .dp-cols[data-cols="3"]{grid-template-columns:minmax(380px,2fr) minmax(0,3fr) minmax(0,3fr);}
+
+/* ── The long sections, one at a time: the tab row stays in sight while its section scrolls ── */
+#dp .dp-tabs{position:sticky;top:-20px;z-index:5;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;background:var(--bg);border-bottom:1px solid var(--border);padding-top:4px;}
+#dp .dp-tabs[hidden],#dp .dp-tabs [hidden],#dp .sec.tab-off{display:none;}
+#dp .dp-tabs button{flex:none;position:relative;display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 13px;border:0;background:none;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink3);cursor:pointer;}
+#dp .dp-tabs button:hover{color:var(--ink);}
+#dp .dp-tabs i{font-size:12.5px;}
+#dp .dp-tabs b{font-size:11.5px;font-weight:650;padding:1px 7px;border-radius:99px;background:var(--bg2);color:var(--ink2);font-variant-numeric:tabular-nums;}
+#dp .dp-tabs [aria-selected="true"]{color:var(--ink);}
+#dp .dp-tabs [aria-selected="true"]::after{content:'';position:absolute;inset:auto 6px 0;border-bottom:3px solid var(--brand);border-radius:3px 3px 0 0;}
+#dp .sec[role="tabpanel"] > .sec-title{display:none;}   /* the tab above says it */
+#dp .dp-tabs button:focus-visible{outline:2px solid var(--brand);outline-offset:-3px;border-radius:8px;}
+
+/* Focus moving back up must not land under the tab row. */
+#dp :is(.sec[role="tabpanel"],#dpCmpSec,#dpRawSec) :is(a,button,input,select,summary){scroll-margin-top:64px;}
+
+/* ── Cards and their headings ── */
+#dp .dp-top,#dp .dp-cols .sec{background:var(--card);border:1px solid var(--border);border-radius:var(--r4,16px);padding:18px 20px;margin:0;min-width:0;}
+#dp .dp-top{margin-bottom:16px;}
+#dp .dp-cols .sec-title{display:flex;align-items:center;gap:10px;margin:0 0 14px;text-transform:none;letter-spacing:0;}
+#dp .sec-t{font-size:15.5px;font-weight:650;letter-spacing:-.012em;color:var(--ink);}
+#dp .sec-ico{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;font-size:13.5px;background:var(--bg2);color:var(--ink2);}
+#dp .sec-ico.t-purple{background:var(--purple-bg);color:var(--purple);}
+#dp .sec-ico.t-blue{background:var(--blue-bg);color:var(--blue);}
+#dp .sec-ico.t-green{background:var(--green-bg);color:var(--green);}
+#dp .sec-ico.t-brand{background:var(--brand-soft);color:var(--brand-ink);}
+
+/* ── Header ── */
+#dp .dp-hdr{padding:10px 20px;gap:10px;justify-content:flex-start;}
+#dp .dp-hname{flex:1 1 0;min-width:0;font-size:15px;font-weight:650;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;translate:0 6px;transition:opacity var(--dur-2,.2s),translate var(--dur-2,.2s);}
+#dp .dp-hname.on{opacity:1;translate:none;}
+#dp .dp-actions{flex:0 0 auto;overflow:visible;}
+#dp .dp-act,#dp .dp-back{min-height:38px;font-size:13px;gap:8px;}
+#dp .dp-act i{font-size:13px;}
+#dp .dp-act.call{background:var(--ink);border-color:var(--ink);color:var(--bg);}
+#dp .dp-act.call:hover{opacity:.88;background:var(--ink);color:var(--bg);}
+#dp .dp-act.conv[aria-pressed="true"]{background:var(--bg2);border-color:var(--border2);color:var(--ink);}
+#dp .dp-wa-mine{font-weight:500;}
+#dp .dp-more-btn{display:inline-flex;justify-content:center;min-width:40px;padding-inline:0;}
+#dp .dp-more-btn[aria-expanded="true"]{background:var(--bg2);}
+#dp .dp-menu{position:fixed;inset:auto;margin:0;padding:6px;min-width:210px;border:1px solid var(--border2);border-radius:var(--r3);background:var(--raised,var(--card));box-shadow:var(--shadow-lg);}
+#dp .dp-menu:popover-open{display:grid;gap:2px;}
+#dp .dp-menu .dp-act{width:100%;border:0;background:none;justify-content:flex-start;color:var(--ink2);font-weight:500;text-decoration:none;}
+#dp .dp-menu .dp-act[hidden]{display:none;}
+#dp .dp-menu .dp-act i{width:18px;text-align:center;}
+#dp .dp-menu .dp-act:hover{background:var(--bg2);color:var(--ink);}
+#dp .dp-menu .dp-act.danger{color:var(--red);}
+#dp .dp-menu .dp-act.danger:hover{background:var(--red-bg);color:var(--red);}
+
+/* ── The client ── */
+#dp .dp-id{display:flex;align-items:center;gap:14px 16px;flex-wrap:wrap;}
+#dp .dp-avatar{width:52px;height:52px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:18px;font-weight:650;background:var(--brand-soft);color:var(--brand-ink);border:1px solid var(--brand-line);}
+#dp .dp-id-main{flex:1 1 220px;min-width:0;}
+#dp .dp-title{font-size:22px;font-weight:650;line-height:1.2;margin:0;letter-spacing:-.02em;overflow-wrap:anywhere;outline:none;}
+#dp .dp-phone{margin:2px 0 0;}
+#dp .dp-phone-num{font-size:15px;}
+#dp .dp-sub{font-size:12.5px;margin:0;}
+#dp .dp-want{display:flex;flex-wrap:wrap;gap:6px;}
+#dp .dp-want:empty{display:none;}
+#dp .dp-want > *{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:var(--r2);background:var(--bg2);font-size:13px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+#dp .dp-want .stop,#dp .dp-want .stop i{background:var(--red-bg);color:var(--red);}
+#dp .dp-want i{font-size:12px;color:var(--ink3);}
+#dp .dp-want button{border:0;min-height:28px;font-family:var(--sans);text-align:left;cursor:pointer;} #dp .dp-want button:hover{background:var(--border);}
+#dp .dp-want .add{background:none;box-shadow:inset 0 0 0 1px var(--border2);color:var(--ink2);}
+/* Four labelled fields: label above, control below, all the same height. */
+#dp .dp-props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin-top:16px;padding-top:16px;border-top:1px solid var(--border);}
+#dp .dp-stage-row,#dp .dp-agents{display:contents;}
+#dp .dp-agent,#dp .dp-flag-toggle{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;padding:0;border:0;background:none;border-radius:0;}
+#dp .dp-agent-l,#dp .dp-flag-label{font-size:12px !important;font-weight:500;letter-spacing:0;text-transform:none;color:var(--ink3);}
+#dp .dp-stage-sel,#dp .dp-agent-sel{width:100%;min-width:0;min-height:38px;border-radius:var(--r2);border-width:1px;font-size:13.5px;font-weight:600;padding-block:7px;}
+#dp .dp-stage-sel{color:var(--ink) !important;border-width:1.5px;}   /* its column's colour on the border; the words always readable */
+#dp .dp-agent-sel{appearance:none;-webkit-appearance:none;padding-inline:12px 32px;background:var(--white) linear-gradient(45deg,transparent 50%,var(--ink3) 50%) right 17px center / 5px 5px no-repeat;background-image:linear-gradient(45deg,transparent 50%,var(--ink3) 50%),linear-gradient(135deg,var(--ink3) 50%,transparent 50%);background-position:right 17px center,right 12px center;background-size:5px 5px;}
+#dp .dp-flag-seg{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;min-height:38px;border-radius:var(--r2);background:var(--bg2);}
+#dp .dp-flag-btn{padding:4px 8px;border-radius:7px;font-size:13px;font-weight:600;}
+#dp .dp-agent-by{grid-column:1 / -1;font-size:12px;margin-top:-4px;}
+#dp #dpReadOnly{grid-column:1 / -1;margin:0 !important;}
+@container lead (min-width:640px){
+  #dp .dp-props{grid-template-columns:repeat(4,minmax(0,1fr));}
+  #dp .dp-agent-by{grid-column:3 / -1;}
+}
+/* Room for both: who they are on the left, the four fields on the right. */
+@container lead (min-width:1120px){
+  #dp .dp-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px 28px;align-items:center;}
+  #dp .dp-props{margin:0;padding:0 0 0 28px;border-top:0;border-left:1px solid var(--border);align-self:stretch;align-content:center;}
+  #dp .dp-ai-summary{grid-column:1 / -1;margin:0;}
+}
+#dp .dp-ai-summary{margin:14px 0 0;}
+#dp .dp-ai-summary-box{border-radius:var(--r3);}
+#dp .dp-ai-summary-box.empty{padding:8px 8px 8px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;border-style:solid;border-color:transparent;}
+#dp .dp-ai-summary-box.empty .dp-ai-summary-meta{display:contents;}
+#dp .dp-ai-summary-box.empty .dp-ai-regen{order:2;}
+#dp .dp-ai-summary-meta,#dp .dp-ai-regen{font-size:12px !important;text-transform:none;letter-spacing:0;}
+#dp .dp-ai-regen{min-height:30px;border-width:1px;border-radius:var(--r2);}
+#dp .dp-ai-summary-text{max-width:90ch;text-wrap:pretty;}
+
+/* ── Where this lead stands: the pipeline drawn, then one list of what to do ── */
+#dp .st-head{display:block;margin:0 0 14px;}
+#dp .st-stage{font-size:16px;}
+#dp .st-rule{font-size:12.5px;}
+#dp .st-trail{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;font-size:11.5px;align-items:start;}
+#dp .st-trail li{min-width:0;padding-top:8px;border-top:5px solid var(--bg2);color:var(--ink4);line-height:1.3;}
+#dp .st-trail li.done{border-color:light-dark(#C9B8F5,#5B4A91);color:var(--ink2);}
+#dp .st-trail li.skip{border-color:var(--border2);}
+#dp .st-trail li.now{border-color:var(--purple);color:var(--ink);font-weight:650;}
+#dp .st-trail li:first-child{border-top-left-radius:4px;} #dp .st-trail li:last-child{border-top-right-radius:4px;}
+#dp .st-trail-line{display:none;margin-top:8px;font-size:12.5px;line-height:1.5;color:var(--ink3);} #dp .st-trail-line b{font-weight:600;color:var(--ink2);}
+#dp .st-trail-n{display:block;position:relative;overflow-wrap:break-word;}
+#dp .st-trail i{display:block;font-style:normal;font-weight:500;color:var(--ink3);}
+@container col (max-width:480px){
+  /* No room for seven names: the bar, with the column they are in named above it. */
+  #dp .st-trail li{padding-top:0;position:relative;}
+  #dp .st-trail li > *{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+  #dp .st-trail-line{display:block;}
+}
+#dp .st-step,#dp .st-item,#dp .st-suggest,#dp .st-moved{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 8px;padding:11px 13px;border-radius:var(--r3);font-size:13.5px;font-weight:400;}
+#dp .st-step{background:var(--blue-bg);border-color:var(--blue-line);}
+#dp .st-step.overdue{background:var(--red-bg);border-color:var(--red-line);}
+#dp .st-step.wait,#dp .st-step.info,#dp .st-step.done{background:var(--bg2);border-color:transparent;}
+#dp .st-step > .st-label{flex:1 0 100%;font-size:12px !important;letter-spacing:0;text-transform:none;font-weight:600;color:inherit;opacity:.85;margin-bottom:-5px;}
+#dp .st-step > span:nth-child(2){flex:1 1 260px;min-width:0;font-weight:600;color:var(--ink);text-wrap:pretty;}
+#dp .st-step .st-due{font-size:12.5px;white-space:nowrap;color:var(--ink2);}
+#dp .st-item{background:var(--card);}
+#dp .st-item.critical{background:var(--red-bg);}
+#dp .st-item-t{font-size:13.5px;}
+#dp .st-item-d{font-size:12.5px;color:var(--ink2);text-wrap:pretty;}
+#dp .st-item .st-item-main{flex:1 1 170px;} #dp .st-foot .tt-btn{white-space:nowrap;}
+#dp .st-attn{gap:8px;margin:0 0 8px;} #dp .st-attn .st-item{margin:0;}
+#dp .st-suggest .st-item-t i{color:var(--purple);margin-right:4px;}
+#dp .st-more > summary{cursor:pointer;padding:8px 4px;font-size:13px;font-weight:600;color:var(--ink2);}
+#dp .st-more[open]{display:grid;gap:8px;}
+#dp .st-foot{font-size:12px;margin-top:4px;}
+#dp .st-sec .tt-btn,#dp .sv-sec .tt-btn,#dp .note-sec .tt-btn{margin:0;min-height:34px;padding:6px 12px;font-size:12.5px;display:inline-flex;align-items:center;}
+#dp .st-step .st-item-acts{width:auto;}
+
+/* ── Site visit: one line while there is nothing to say ── */
+#dp .sv-sec:has(.sv-val.none){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:12px;}
+#dp .sv-sec:has(.sv-val.none) > .sec-title{margin:0;} #dp .sv-sec:has(.sv-val.none) > #dpVisit{flex:1 1 140px;} #dp .sv-sec .sv-val.none{flex:1 1 0;} #dp .st-row.sv:has(.sv-val.none){flex-wrap:nowrap;}
+#dp .st-row.sv{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;}
+#dp .st-row.sv > .sv-val{flex:1 1 150px;} #dp .sv-reasons,#dp .sv-mine{flex:1 0 100%;}
+#dp .sv-val{font-size:14px;font-weight:600;color:var(--ink);} #dp .sv-val.none{font-weight:400;color:var(--ink3);}
+#dp .sv-sec .st-item-acts .tt-btn.quiet:first-child{border-color:var(--border2);color:var(--ink);background:var(--white);}
+
+/* ── Note and follow-up ── */
+#dp .fu-spotlight{gap:12px;padding:10px 12px;margin:0 0 12px;border-radius:var(--r3);flex-wrap:wrap;}
+#dp .fu-spotlight.none{padding:7px 12px;font-size:13px;color:var(--ink2);}
+#dp .fu-leaf{width:44px;flex:none;border-radius:9px;overflow:hidden;text-align:center;background:var(--card);border:1px solid currentColor;}
+#dp .fu-leaf span{display:block;font-size:11px;font-weight:650;line-height:16px;background:currentColor;}
+#dp .fu-leaf span::first-line{color:var(--card);}
+#dp .fu-leaf b{display:block;font-size:17px;line-height:25px;color:var(--ink);font-variant-numeric:tabular-nums;}
+#dp .fu-spotlight-main{flex:1 1 120px;}
+#dp .fu-spotlight-label{font-size:12px !important;letter-spacing:0;text-transform:none;opacity:1;margin:0;}
+#dp .fu-spotlight-when,#dp .fu-spotlight.none .fu-spotlight-when{font-size:14.5px;font-weight:650;letter-spacing:-.01em;color:var(--ink);}
+#dp .fu-spotlight-rel{font-size:12.5px;font-weight:500;opacity:1;margin:0;color:var(--ink2);white-space:nowrap;}
+#dp .fu-spotlight-actions{flex-direction:row;}
+#dp .note-add{margin:0;scroll-margin-top:10px;}
+#dp .note-input{width:100%;box-sizing:border-box;min-height:64px;max-height:240px;resize:vertical;field-sizing:content;font-size:14px;line-height:1.5;border-width:1px;border-radius:var(--r3);}
+#dp .note-fu-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0 0;padding:0;border:0;background:none;}
+#dp .note-fu-l{flex:1 0 100%;font-size:12.5px;font-weight:600;color:var(--ink2);}
+#dp .note-fu-quick{margin:0;flex:1 1 auto;flex-wrap:nowrap;gap:5px;}
+#dp .note-fu-quick button{border-radius:99px;min-height:30px;padding:3px 11px;font-size:12.5px;white-space:nowrap;}
+#dp .note-fu-when{display:flex;flex-wrap:wrap;gap:8px;}
+#dp .note-fu-when input{font:inherit;font-size:13px;min-height:34px;min-width:0;box-sizing:border-box;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r2);background:var(--white);color:var(--ink);}
+#dp .note-fu-hint{flex:1 1 160px;font-size:12.5px;color:var(--ink3);} #dp .note-fu-hint.moved{color:var(--brand-ink);font-weight:600;}
+#dp .note-btn{min-height:38px;min-width:110px;padding:8px 18px;margin-left:auto;font-size:13.5px;font-weight:650;}
+/* A narrow column: the quick days on one row, the date and time on the next, then what Save does and Save. */
+@container col (max-width:620px){
+  #dp .note-fu-quick,#dp .note-fu-when{flex:1 0 100%;}
+  #dp .note-fu-when input{flex:1 1 120px;}
+  #dp .note-fu-hint{flex:1 1 90px;}
+}
+@container col (max-width:300px){
+  #dp .note-fu-when input{padding-inline:7px;} #dp .note-fu-when input[type="date"]{flex:1.45 1 0;} #dp .note-fu-when input[type="time"]{flex:1 1 0;} #dp .note-fu-when input[type="time"]::-webkit-calendar-picker-indicator{display:none;} #dp .fu-spotlight-main{flex-basis:0;} #dp .fu-spotlight{gap:8px;}
+  #dp .note-fu-quick{gap:3px;} #dp .note-fu-quick button{padding-inline:7px;font-size:12px;} }
+
+/* ── Lead details: a list to read down, every line editable where it is ── */
+#dp .info-grid{display:block;}
+#dp .info-b,#dp .info-b.highlight{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:42px;padding:5px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;background:none;}
+#dp .info-b:last-child{border-bottom:0;}
+#dp .info-b-l{font-size:12.5px !important;font-weight:400;text-transform:none;letter-spacing:0;color:var(--ink3);}
+#dp .info-b-v{margin:0;font-size:13.5px;overflow-wrap:anywhere;}
+#dp .info-b-v a{display:inline-block;padding-block:5px;} #dp .pl-chip button{min-width:28px;min-height:28px;} #dp .tl-del,#dp .pm-link{min-height:24px;}
+#dp .info-none{font-weight:400;color:var(--ink4);}
+#dp .info-b.pl-row{grid-template-columns:minmax(0,1fr);padding:10px 0;}
+#dp .info-edit{min-width:32px;min-height:32px;border:0;border-radius:8px;background:none;color:var(--ink3);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:0 8px;}
+#dp .info-edit:hover{background:var(--bg2);color:var(--ink);}
+#dp .dp-meta-row{border-top-style:solid;margin-top:4px;}
+#dp .dp-meta-l{text-transform:none;font-weight:400;}
+#dp.lead-ro #dpNoteBtn,#dp.lead-ro .fu-pick,#dp.lead-ro .info-edit,#dp.lead-ro #dpFuSpotlight .fu-spotlight-actions{display:none;}
+/* A note keeps the lines it was typed in. */
+#dp .tl-k-notes .tl-text{white-space:pre-line;}
+#dp .tl-filters{margin-top:0;}
+#dp .dp-side-title{font-size:15px;font-weight:650;letter-spacing:-.012em;text-transform:none;color:var(--ink);}
+#dp .cmpl-sec .cmpl-compact{border:0;padding:0;background:none;}
+
+/* ── By the input, and the phone's header ── */
+@media (pointer:coarse){
+  #dp .dp-act,#dp .dp-back,#dp .dp-stage-sel,#dp .dp-agent-sel,#dp .info-edit,#dp .note-btn,#dp .note-fu-when input,
+  #dp .st-sec .tt-btn,#dp .sv-sec .tt-btn,#dp .note-sec .tt-btn,#dp .st-more > summary,#dp .dp-ai-regen,#dp .dp-want button{min-height:44px;}
+  #dp .dp-flag-btn{min-height:38px;}   /* 44px with its box: in line with Stage beside it */
+  /* Drawn small, tapped at 44px. */
+  #dp .note-fu-quick button{min-height:34px;position:relative;} #dp .note-fu-quick button::after{content:'';position:absolute;inset:-5px -2px;}
+  #dp .info-edit{min-width:44px;}
+  #dp .note-input,#dp .note-fu-when input{font-size:16px;}   /* under 16px an iPhone zooms the page on focus */
+}
+@media (max-width:1180px){ #dp .dp-wa-mine{display:none;} }
+@media (min-width:721px) and (max-width:1180px){ #dp .dp-act-t,#dp #dpNoteBtn .dp-act-n{display:none;} }   /* room for the client's name */
+@media (max-width:720px){
+  #dp .dp-hdr{padding:8px 12px;flex-wrap:wrap;row-gap:8px;}
+  #dp .dp-actions{flex:1 1 100%;gap:8px;}
+  #dp .dp-actions > .dp-act{flex:1 1 auto;justify-content:center;padding-inline:10px;}
+  #dp .dp-actions > .dp-more-btn{flex:0 0 46px;}
+  #dp .dp-body{padding:12px 12px 80px;}
+  #dp .dp-top,#dp .dp-cols .sec{padding:15px 14px;}
+  #dp .dp-top{margin-bottom:12px;} #dp .dp-cols,#dp .dp-col{gap:12px;}
+  #dp .dp-title{font-size:19px;}
+  #dp .dp-tabs{top:-12px;margin-inline:-12px;padding-inline:8px;} #dp .dp-tabs button{min-height:46px;padding-inline:10px;font-size:13px;gap:6px;} #dp .dp-tabs i{display:none;}
+  #dp .dp-cols .sec-title{margin-bottom:10px;}
+  #dp .dp-act-t{display:none;}   /* Conversation keeps its icon (and its name for a screen reader) */
+  #dp .dp-id{gap:10px 12px;} #dp .dp-avatar{width:44px;height:44px;font-size:16px;}
+  #dp .dp-want > *{padding:4px 9px;font-size:12.5px;} #dp .dp-want .type{display:none;}   /* the enquiry type: in Lead details */
+  #dp .dp-props{gap:10px;margin-top:12px;padding-top:12px;}
+  #dp .dp-ai-summary-box.empty{flex-wrap:nowrap;}
+  #dp .dp-ai-summary-box.empty .dp-ai-summary-text{flex:1;font-size:12.5px;}
+}
+@media (max-width:379px){   /* five buttons in 320px: Note and WhatsApp by their icons */
+  #dp .dp-act-n{display:none;}
+  #dp .dp-stage-sel{padding-left:10px;padding-right:24px;background-position:right 8px center;font-size:13px;}
+}
+/* No summary yet: one column shows the next step there; wider, the next step is already in sight. */
+#dp .dp-ai-step{flex:1 1 180px;min-width:0;font-size:13.5px;color:var(--ink);} #dp .dp-ai-step b{color:var(--ink3);font-weight:600;margin-right:4px;} #dp .dp-ai-step.overdue b{color:var(--red);}
+#dp .dp-page:has(> .dp-cols[data-cols="1"]) .has-step :is(.dp-ai-summary-text,.dp-ai-l){display:none;}
+#dp .dp-page:has(> .dp-cols[data-cols="1"]) .dp-ai-summary-box.has-step{flex-wrap:wrap;}
+#dp .dp-page:not(:has(> .dp-cols[data-cols="1"])) .dp-ai-step{display:none;}
+#dp .tt-strip:has(> :nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr));}
+@container col (min-width:640px){ #dp .tt-strip:has(> :nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr));} }
+@media (prefers-reduced-motion:reduce){ #dp .dp-hname{transition:none;} }

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 
 const PREVIEWS = ['posting-preview', 'posting-roles', 'track-preview', 'brochure-board', 'shoot-extras', 'tags-preview',
   'brochure-code-preview', 'series-editor-preview', 'posting-brochure-preview', 'appnav-preview', 'crm-today-preview',
-  'today-invites-preview', 'crm-lead-panel-preview', 'crm-calendar-preview', 'crm-assign-agent', 'crm-lead-agent',
+  'today-invites-preview', 'crm-lead-panel-preview', 'crm-lead-page-preview', 'crm-calendar-preview', 'crm-assign-agent', 'crm-lead-agent',
   'crm-pipeline-preview', 'crm-scroll-preview', 'crm-tailortalk-preview', 'crm-conversation-preview', 'crm-attio-preview',
   'dashboard-sync-preview', 'property-mobile-preview', 'map-preview', 'match-preview', 'search-preview', 'brief-preview',
   'analytics-preview', 'app-preview', 'home-preview', 'tasks-preview'];

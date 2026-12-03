@@ -127,7 +127,7 @@ const cardText = (page, name) => page.evaluate(n => { const c = [...document.que
   await page.waitForTimeout(300);
   const stand = (await text(page, '#dpStand')).join(' ');
   ok('Lead page says how long it has been in the column', /Visit planned\s*for 6 days/.test(stand), stand.slice(0, 160));
-  ok('…and the milestones it reached with dates', /New .*→.*Options sent .*→.*Visit planned/.test(stand), stand.slice(0, 300));
+  ok('…and the milestones it reached with dates', /New — reached\s*\d+ \w+.*Options sent — reached\s*\d+ \w+.*Visit planned — now here/.test(stand), stand.slice(0, 300));
   await page.locator('#dpStandSec').screenshot({ path: join(OUT, '02-lead-trail.png') });
   await page.evaluate(() => { closeDetail(); changeStage('A3', 'options_shared'); });
   const moved = await page.evaluate(() => leads.find(l => l.id === 'A3').reached);
@@ -188,7 +188,7 @@ const cardText = (page, name) => page.evaluate(n => { const c = [...document.que
   await page.evaluate(() => openDetail('A1'));
   await page.waitForTimeout(400);
   ok('A linked property shows by code and name', /VLCA002\s*Casagrand Velachery/.test((await text(page, '#dpPropLinks')).join(' ')), (await text(page, '#dpPropLinks')).join(' '));
-  await page.evaluate(() => openPropertyLink('A1'));
+  await page.evaluate(() => { setLeadTab('details'); openPropertyLink('A1'); });
   await page.fill('#plInput', 'anna');
   await page.waitForTimeout(150);
   const results = (await text(page, '#plResults button')).join(' | ');
@@ -233,6 +233,7 @@ const cardText = (page, name) => page.evaluate(n => { const c = [...document.que
   const all = (await text(page, '#timelinePanel .tl-text')).join(' | ');
   ok('Newest first: the note, the follow-up, the AI move, the edit, the creation', /Called — wants 82 L final.*follow-up set.*Moved from Visited.*Budget changed.*Lead added/.test(all), all);
   ok('…grouped under day headings', (await text(page, '#timelinePanel .tl-day')).length >= 3);
+  await page.evaluate(() => setLeadTab('timeline'));
   await page.locator('#dpTimelineSec').screenshot({ path: join(OUT, '40-timeline.png') });
   await page.evaluate(() => setTimelineFilter('stage'));
   ok('The Stage filter includes the AI\'s stage move', JSON.stringify(await text(page, '#timelinePanel .tl-text')) === JSON.stringify(['🤖 Moved from Visited to Negotiating — "82 L is my final"']));

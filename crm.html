@@ -387,24 +387,29 @@ function toggleDensity(){
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
         All Leads
       </button>
+      <!-- The client's name, once their own card has scrolled out of sight. -->
+      <div class="dp-hname" id="dpHdrName" aria-hidden="true"></div>
       <div class="dp-actions">
         <!-- Opens the conversation beside the lead on a wide screen, or as a
              full-height sheet on a narrow one. Hidden entirely for a lead with
              no TailorTalk chat — see syncConversationPane(). -->
-        <button class="dp-act conv" id="dpConvBtn" onclick="toggleConversationPane()" aria-pressed="false" hidden>💬 Conversation</button>
-        <a class="dp-act call" id="dpCallBtn" href="#" onclick="noteCallStarted(currentDetailId)">📞 Call</a>
-        <a class="dp-act wa" id="dpWaBtn" href="#" target="_blank" rel="noopener" onclick="noteCallStarted(currentDetailId)">💬 WhatsApp</a>
-        <!-- The business number's thread, in TailorTalk. The WhatsApp button
-             beside this one opens the agent's OWN WhatsApp, which the client
-             sees arriving from a different number. -->
-        <a class="dp-act tt dp-act-more" id="dpTtBtn" href="#" target="tailortalkChat" rel="noopener" hidden
-           title="Open this conversation in TailorTalk, on the business number">↪ TailorTalk</a>
-        <button class="dp-act dp-act-more" onclick="openEditLeadModal(currentDetailId)">✏️ Edit</button>
-        <!-- Messages (agent layer): a team conversation linked to this lead, with its agents. -->
-        <button class="dp-act dp-act-more" onclick="messageAboutLead(currentDetailId)">🗨️ Message team</button>
-        <button class="dp-act danger dp-act-more" onclick="deleteLead(currentDetailId)">🗑️ Delete</button>
-        <!-- Phones: the rarer actions fold behind this, so the row never scrolls sideways. -->
-        <button type="button" class="dp-act dp-more-btn" id="dpMoreBtn" aria-expanded="false" aria-label="More actions" onclick="toggleDpMore()">⋯</button>
+        <button class="dp-act conv" id="dpConvBtn" title="Conversation" aria-label="Conversation" onclick="toggleConversationPane()" aria-pressed="false" hidden><i class="fa-regular fa-comments" aria-hidden="true"></i><span class="dp-act-t">Conversation</span></button>
+        <button type="button" class="dp-act" id="dpNoteBtn" title="Write a note" aria-label="Note" onclick="goToNote()"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i><span class="dp-act-n">Note</span></button>
+        <a class="dp-act call" id="dpCallBtn" href="#" onclick="noteCallStarted(currentDetailId)"><i class="fa-solid fa-phone" aria-hidden="true"></i>Call</a>
+        <a class="dp-act wa" id="dpWaBtn" href="#" aria-label="WhatsApp" target="_blank" rel="noopener" onclick="noteCallStarted(currentDetailId)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i><span class="dp-act-n">WhatsApp</span></a>
+        <!-- The rarer actions, at every width: a popover, so Escape and a tap outside close it. -->
+        <button type="button" class="dp-act dp-more-btn" id="dpMoreBtn" popovertarget="dpMenu" aria-expanded="false" aria-label="More actions" title="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+        <div class="dp-menu" id="dpMenu" popover>
+          <button type="button" class="dp-act dp-act-more" onclick="toggleDpMore(false);openEditLeadModal(currentDetailId)"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit lead</button>
+          <!-- Messages (agent layer): a team conversation linked to this lead, with its agents. -->
+          <button type="button" class="dp-act dp-act-more" onclick="toggleDpMore(false);messageAboutLead(currentDetailId)"><i class="fa-regular fa-message" aria-hidden="true"></i>Message team</button>
+          <!-- The business number's thread, in TailorTalk. The WhatsApp button opens the agent's OWN
+               WhatsApp, which the client sees arriving from a different number. -->
+          <a class="dp-act tt dp-act-more" id="dpTtBtn" href="#" target="tailortalkChat" rel="noopener" hidden onclick="toggleDpMore(false)"
+             title="Open this conversation in TailorTalk, on the business number"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>Open in TailorTalk</a>
+          <!-- onclick starts with deleteLead: that is how firebase-sync.js (agentChrome) hides it from agents. -->
+          <button type="button" class="dp-act danger dp-act-more" id="dpDeleteBtn" onclick="deleteLead(currentDetailId);toggleDpMore(false)"><i class="fa-regular fa-trash-can" aria-hidden="true"></i>Delete lead</button>
+        </div>
       </div>
     </div>
     <!-- Two independently scrolling panes with a draggable divider between
@@ -412,88 +417,95 @@ function toggleDensity(){
          then opens over the top instead of beside. -->
     <div class="dp-split" id="dpSplit">
     <div class="dp-body">
-      <div class="dp-title" id="dpName"></div>
-      <div class="dp-phone" id="dpPhone" hidden></div>
-      <div class="dp-sub" id="dpSub"></div>
-      <div class="dp-ai-summary" id="dpAiSummary"></div>
-      <div class="dp-stage-row">
-        <select class="dp-stage-sel" id="dpStageSel" onchange="onDetailStageChange()"></select>
-        <div class="dp-flag-toggle" id="dpDetailsSentToggle" role="group" aria-label="Sent Details">
-          <span class="dp-flag-label">Sent Details</span>
-          <button type="button" class="dp-flag-btn yes" onclick="setDetailsSent(true)">Yes</button>
-          <button type="button" class="dp-flag-btn no" onclick="setDetailsSent(false)">No</button>
+      <div class="dp-page">
+      <!-- 1 · Who they are, what they want, where they are. -->
+      <div class="dp-top">
+        <div class="dp-id">
+          <div class="dp-avatar" id="dpAvatar" aria-hidden="true"></div>
+          <div class="dp-id-main">
+            <div class="dp-title" id="dpName" tabindex="-1"></div>
+            <div class="dp-phone" id="dpPhone" hidden></div>
+            <div class="dp-sub" id="dpSub"></div>
+          </div>
+          <div class="dp-want" id="dpWant"></div>
         </div>
+        <div class="dp-props">
+          <div class="dp-stage-row">
+            <div class="dp-agent"><span class="dp-agent-l">Stage</span><select class="dp-stage-sel" id="dpStageSel" aria-label="Stage" onchange="onDetailStageChange()"></select></div>
+            <div class="dp-flag-toggle" id="dpDetailsSentToggle" role="group" aria-label="Sent Details">
+              <span class="dp-flag-label">Sent details</span>
+              <span class="dp-flag-seg"><button type="button" class="dp-flag-btn yes" onclick="setDetailsSent(true)">Yes</button><button type="button" class="dp-flag-btn no" onclick="setDetailsSent(false)">No</button></span>
+            </div>
+          </div>
+          <!-- The lead's own agent (and an optional second), chosen by a person. Separate from the
+               agents on a site visit, which are set per visit. -->
+          <div class="dp-agents" id="dpAgents"></div>
+        </div>
+        <div class="dp-ai-summary" id="dpAiSummary"></div>
       </div>
-      <!-- The lead's own agent (and an optional second), chosen by a person. Separate from the
-           agents on a site visit, which are set per visit. -->
-      <div class="dp-agents" id="dpAgents"></div>
 
-      <!-- Logging what just happened is the commonest reason to open a lead,
-           so the box for it is the first thing under the header rather than
-           the last thing on the page. It used to sit below the matching
-           properties, and against the real inventory that section ran to
-           thousands of pixels — the note box was eight screens down and was
-           reported, fairly, as missing. The history itself stays in the
-           timeline at the bottom. -->
-      <!-- Above the note box, because sending somebody to a property is what
-           people open a lead to do, and it used to sit four screens down
-           inside "Where this lead stands" where the owner could not find it. -->
+      <!-- Written in the order a phone shows it. On a wider screen layoutLeadColumns() (app.js) deals the
+           sections into two columns, or three on an ultrawide, by the room the lead itself has. -->
+      <div class="dp-cols" id="dpCols">
+      <div class="dp-col">
+      <!-- 2 · Above the note box, because sending somebody to a property is what people open a lead
+           to do; the owner could not find it when it sat further down. -->
       <div class="sec sv-sec" id="dpVisitSec" hidden>
-        <div class="sec-title">📍 Site visit</div>
+        <div class="sec-title"><span class="sec-ico t-blue" aria-hidden="true"><i class="fa-solid fa-location-dot"></i></span><span class="sec-t">Site visit</span></div>
         <div id="dpVisit"></div>
       </div>
 
+      <!-- 3 · Logging what just happened is the commonest reason to open a lead. The follow-up it
+           moves is said here, once, and can be moved without writing a note. -->
       <div class="sec note-sec">
-        <div class="sec-title">✍️ Log a note</div>
+        <div class="sec-title"><span class="sec-ico t-brand" aria-hidden="true"><i class="fa-solid fa-pen-to-square"></i></span><span class="sec-t">Log a note and follow-up</span></div>
+        <div id="dpFuSpotlight"></div>
         <div class="note-add">
-          <input type="text" class="note-input" id="noteInput" autocomplete="off" placeholder="Log a call, follow-up, or update… type @ to mention a teammate" onkeydown="if(event.key==='Enter' && !mentionMenuOpen())addNote()">
-          <button class="note-btn" onclick="addNote()">Add</button>
+          <textarea class="note-input" id="noteInput" rows="2" autocomplete="off" aria-label="Note" placeholder="What happened? Type @ to mention a teammate" oninput="syncNoteBar()" onkeydown="noteKey(event)"></textarea>
           <div class="mention-menu" id="mentionMenu" role="listbox" aria-label="Mention a teammate" hidden></div>
         </div>
         <div class="note-fu-row">
-          <div class="field">
-            <label for="noteFollowUpDate">Next Follow-up Date</label>
-            <input type="date" id="noteFollowUpDate">
-          </div>
-          <div class="field">
-            <label for="noteFollowUpTime">Time</label>
-            <input type="time" id="noteFollowUpTime">
-          </div>
-          <div class="note-fu-actions" id="noteFuActions">
-            <button type="button" class="note-fu-btn done" onclick="openFollowUpLogModal(currentDetailId)">✓ Followed Up</button>
-            <button type="button" class="note-fu-btn remove" onclick="removeFollowUp(currentDetailId)">✕ Remove</button>
-          </div>
-          <div class="note-fu-quick">
-            <button type="button" onclick="setNoteFuHours(2)">+2 hours</button>
-            <button type="button" onclick="setNoteFuHours(4)">+4 hours</button>
+          <div class="note-fu-l" id="noteFuLabel">Next follow-up</div>
+          <div class="note-fu-quick" role="group" aria-labelledby="noteFuLabel">
+            <button type="button" onclick="setNoteFuHours(2)" aria-label="In 2 hours" title="In 2 hours">+2h</button>
+            <button type="button" onclick="setNoteFuHours(4)" aria-label="In 4 hours" title="In 4 hours">+4h</button>
             <button type="button" onclick="setNoteFuPreset(1)">Tomorrow</button>
-            <button type="button" onclick="setNoteFuPreset(3)">+3 days</button>
-            <button type="button" onclick="setNoteFuPreset(7)">+1 week</button>
+            <button type="button" onclick="setNoteFuPreset(3)" aria-label="In 3 days" title="In 3 days">+3d</button>
+            <button type="button" onclick="setNoteFuPreset(7)" aria-label="In 1 week" title="In 1 week">+1w</button>
           </div>
-          <div class="note-fu-hint">Leave as-is to keep the current follow-up, or change it before saving a note.</div>
+          <div class="note-fu-when">
+            <input type="date" id="noteFollowUpDate" aria-label="Next follow-up date" oninput="syncNoteBar()">
+            <input type="time" id="noteFollowUpTime" aria-label="Next follow-up time" oninput="syncNoteBar()">
+          </div>
+          <div class="note-fu-hint" id="noteFuHint" role="status"></div>
+          <button type="button" class="note-btn" id="noteSaveBtn" onclick="addNote()">Add note</button>
         </div>
       </div>
-
-      <!-- Where this lead stands: column, next step, what needs a person, AI suggestion/undo.
-           Drawn by renderStandSection() in app.js. -->
+      <!-- 4 · Column, next step, what needs a person, AI suggestion/undo. Drawn by renderStandSection(). -->
       <div class="sec st-sec" id="dpStandSec" hidden>
-        <div class="sec-title">🧭 Where this lead stands</div>
+        <div class="sec-title"><span class="sec-ico t-purple" aria-hidden="true"><i class="fa-solid fa-route"></i></span><span class="sec-t">Where this lead stands</span></div>
         <div id="dpStand"></div>
       </div>
 
-      <div id="dpFuSpotlight"></div>
-
-      <div class="sec">
-        <div class="sec-title">📇 Lead Info</div>
+      <div class="sec" id="dpInfoSec">
+        <div class="sec-title"><span class="sec-ico t-grey" aria-hidden="true"><i class="fa-regular fa-address-card"></i></span><span class="sec-t">Lead details</span></div>
         <div class="info-grid" id="dpInfo"></div>
         <div class="dp-meta-row" id="dpMeta"></div>
+      </div>
+
+      <!-- The long sections one at a time: renderLeadTabs() in app.js. Not used on an ultrawide screen. -->
+      <div class="dp-tabs" id="dpTabs" role="tablist" aria-label="More about this lead" hidden>
+        <button type="button" role="tab" id="dpTab-timeline" aria-selected="true" onclick="setLeadTab('timeline')"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Timeline</span><b hidden></b></button>
+        <button type="button" role="tab" id="dpTab-details" aria-selected="false" onclick="setLeadTab('details')"><i class="fa-regular fa-address-card" aria-hidden="true"></i><span>Details</span><b hidden></b></button>
+        <button type="button" role="tab" id="dpTab-match" aria-selected="false" onclick="setLeadTab('match')"><i class="fa-solid fa-building" aria-hidden="true"></i><span>Properties</span><b hidden></b></button>
+        <button type="button" role="tab" id="dpTab-tt" aria-selected="false" onclick="setLeadTab('tt')"><i class="fa-regular fa-comments" aria-hidden="true"></i><span>TailorTalk</span><b hidden></b></button>
       </div>
 
       <!-- Matching properties, scored against this lead's stated requirement and
            their own objections. Drawn by renderMatchingProperties() in app.js;
            all the scoring lives in shared-assets/match-engine.js. -->
       <div class="sec" id="dpMatchSec" hidden>
-        <div class="sec-title">🎯 Properties for this buyer</div>
+        <div class="sec-title"><span class="sec-ico t-green" aria-hidden="true"><i class="fa-solid fa-building"></i></span><span class="sec-t">Properties for this buyer</span></div>
         <div id="dpMatch"></div>
         <!-- The stock not yet onboarded (Shoot board, seller leads, submissions) and the requirement
              as reviewed — from /api/match, the same answers as the Match page. -->
@@ -503,22 +515,27 @@ function toggleDensity(){
       <!-- TailorTalk: what needs a person, the lead at a glance, then Overview · Activity ·
            Conversation tabs. Drawn by renderTtSection() in app.js. -->
       <div class="sec" id="dpTtSec" hidden>
-        <div class="sec-title">💬 TailorTalk</div>
+        <div class="sec-title"><span class="sec-ico t-purple" aria-hidden="true"><i class="fa-regular fa-comments"></i></span><span class="sec-t">TailorTalk</span></div>
         <div id="dpTt"></div>
-      </div>
-
-      <div class="sec" id="dpRawSec">
-        <div class="sec-title">📦 Raw Meta Form Data</div>
-        <button type="button" class="raw-toggle" aria-expanded="false" onclick="toggleRaw()">show / hide raw fields</button>
-        <div class="raw-data" id="dpRaw"></div>
       </div>
 
       <!-- One timeline: notes, stage moves, follow-ups, AI moves, TailorTalk (per-day chat summaries
            and updates) and edits, filterable. Drawn by renderTimeline() in app.js. -->
       <div class="sec" id="dpTimelineSec">
-        <div class="sec-title">🕓 Timeline</div>
+        <div class="sec-title"><span class="sec-ico t-grey" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="sec-t">Timeline</span></div>
         <div class="tl-filters" id="tlFilters" role="toolbar" aria-label="Filter the timeline"></div>
         <div class="timeline" id="timelinePanel"></div>
+      </div>
+
+      <div class="sec" id="dpRawSec">
+        <div class="sec-title"><span class="sec-ico t-grey" aria-hidden="true"><i class="fa-solid fa-code"></i></span><span class="sec-t">Raw Meta form data</span></div>
+        <button type="button" class="raw-toggle" aria-expanded="false" onclick="toggleRaw()">show / hide raw fields</button>
+        <div class="raw-data" id="dpRaw"></div>
+      </div>
+      </div>
+      <div class="dp-col"></div>
+      <div class="dp-col"></div>
+      </div>
       </div>
     </div>
 
@@ -528,7 +545,7 @@ function toggleDensity(){
 
       <aside class="dp-side" id="dpSide" aria-label="Conversation">
         <div class="dp-side-hdr">
-          <div class="dp-side-title">💬 Conversation</div>
+          <div class="dp-side-title">Conversation</div>
           <button type="button" class="dp-side-x" aria-label="Close the conversation panel" onclick="toggleConversationPane()">×</button>
         </div>
         <div class="dp-side-body" id="dpSideBody"></div>
@@ -541,7 +558,7 @@ function toggleDensity(){
   </div>
 
   <!-- ADD / EDIT LEAD MODAL -->
-  <div class="modal-overlay" id="lModal">
+  <div class="modal-overlay" id="lModal" onkeydown="leadFieldKey(event)">
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
       <div class="modal-hdr">
         <div class="modal-title" id="lmTitle">Add New Lead</div>
@@ -639,7 +656,7 @@ function toggleDensity(){
       </div>
       <div class="modal-ftr">
         <button class="modal-cancel" onclick="closeLeadModal()">Cancel</button>
-        <button class="modal-save" onclick="saveLeadModal()">✓ Save Enquiry</button>
+        <button class="modal-save" id="lmSaveBtn" onclick="saveLeadModal()">✓ Save Enquiry</button>
       </div>
     </div>
   </div>
@@ -722,17 +739,17 @@ function toggleDensity(){
         <div class="field-row">
           <div class="field">
             <label for="fuLogDate">Date (optional)</label>
-            <input type="date" id="fuLogDate">
+            <input type="date" id="fuLogDate" oninput="syncFuLog()">
           </div>
           <div class="field">
             <label for="fuLogTime">Time (optional)</label>
-            <input type="time" id="fuLogTime">
+            <input type="time" id="fuLogTime" oninput="syncFuLog()">
           </div>
         </div>
-        <div class="note-fu-hint">Leave the date blank if this lead needs no further follow-up right now.</div>
         <div class="modal-err" id="fuLogErr"></div>
       </div>
-      <div class="modal-ftr">
+      <div class="modal-ftr fu-log-ftr">
+        <div id="fuLogHint" role="status"></div>
         <button class="modal-cancel" onclick="closeFollowUpLogModal()">Cancel</button>
         <button class="modal-save" onclick="saveFollowUpLog()">✓ Save</button>
       </div>

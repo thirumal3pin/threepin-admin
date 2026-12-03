@@ -198,26 +198,30 @@ const shot = async (page, name, opts = {}) => { const path = join(OUT, name + '.
   await page.evaluate(() => { toggleView('kanban'); openDetail('tt1'); });
   await page.waitForTimeout(400);
   await shot(page, '05-detail-hot-lead');
-  await page.evaluate(() => { setTtTab('overview'); });
+  await page.evaluate(() => { setLeadTab('tt'); setTtTab('overview'); });
+  await page.evaluate(() => setLeadTab('tt'));
   await page.locator('#dpTtSec').screenshot({ path: join(OUT, '05b-detail-overview.png') });
   // The day-by-day chat summary lives in the lead's Timeline now (TailorTalk filter).
   await page.evaluate(() => { setTimelineFilter('tailortalk'); });
   const act = await page.evaluate(() => { const el = document.getElementById('timelinePanel'); return el ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 260) : null; });
   if (!act || !/from the lead/.test(act)) errors.push('Timeline should summarise the chat day: ' + act);
   else console.log('  ok  timeline chat day:', act);
+  await page.evaluate(() => setLeadTab('timeline'));
   await page.locator('#dpTimelineSec').screenshot({ path: join(OUT, '05c-detail-timeline.png') });
   await page.evaluate(() => { setTimelineFilter('all'); });
-  await page.evaluate(() => { setTtTab('conversation'); });
+  await page.evaluate(() => { setLeadTab('tt'); setTtTab('conversation'); });
   // On a wide screen the chat lives in the side pane beside the lead; on a
   // narrow one it is still the inline tab. Look wherever it actually is.
   const sys = await page.evaluate(() =>
     !!document.querySelector('#dpTt .tt-chat-sys, #dpSideBody .tt-chat-sys')
     && !!document.querySelector('#dpTt .tt-chat-day, #dpSideBody .tt-chat-day'));
   if (!sys) errors.push('Conversation should show day separators and the "left for the team" line');
+  await page.evaluate(() => setLeadTab('tt'));
   await page.locator('#dpTtSec').screenshot({ path: join(OUT, '05d-detail-conversation.png') });
-  await page.evaluate(() => { setTtTab('overview'); });
+  await page.evaluate(() => { setLeadTab('tt'); setTtTab('overview'); });
   await page.evaluate(() => openDetail('tt4'));
   await page.waitForTimeout(400);
+  await page.evaluate(() => setLeadTab('tt'));
   await page.locator('#dpTtSec').screenshot({ path: join(OUT, '06-detail-held-budget.png') });
   const says = await page.evaluate(() => { const el = document.querySelector('#dpTt .tt-says'); return el ? el.textContent.replace(/\s+/g, ' ').trim() : null; });
   if (!says || !/budget: 2 Cr · you have 1\.8 Cr/.test(says)) errors.push('Held budget should show what TailorTalk now says, got: ' + says);
@@ -238,7 +242,7 @@ const shot = async (page, name, opts = {}) => { const path = join(OUT, name + '.
   else console.log('  ok  Edit form holds only the field that was changed:', JSON.stringify(edited.ttHold));
   await page.evaluate(() => openDetail('tt3'));
   await page.waitForTimeout(400);
-  await page.evaluate(() => document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
+  await page.evaluate(() => setLeadTab('tt') || document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
   await shot(page, '07-detail-converted');
   await page.close();
 }
@@ -250,9 +254,9 @@ const shot = async (page, name, opts = {}) => { const path = join(OUT, name + '.
   await shot(page, '08-phone-board-tailortalk');
   await page.evaluate(() => openDetail('tt1'));
   await page.waitForTimeout(400);
-  await page.evaluate(() => document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
+  await page.evaluate(() => setLeadTab('tt') || document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
   await shot(page, '09-phone-detail');
-  await page.evaluate(() => { document.getElementById('dpTimelineSec').scrollIntoView(); });
+  await page.evaluate(() => { setLeadTab('timeline'); document.getElementById('dpTimelineSec').scrollIntoView(); });
   await shot(page, '09b-phone-timeline');
   await page.evaluate(() => setTtTab('overview'));
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -285,7 +289,7 @@ const shot = async (page, name, opts = {}) => { const path = join(OUT, name + '.
   const page = await openPage({ width: 1440, height: 900 }, 'dark');
   await page.evaluate(() => { setLeadScope('tt'); openDetail('tt1'); });
   await page.waitForTimeout(400);
-  await page.evaluate(() => document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
+  await page.evaluate(() => setLeadTab('tt') || document.getElementById('dpTtSec').scrollIntoView() || window.scrollBy(0, -80));
   await shot(page, '10-dark-detail');
   await page.close();
 }

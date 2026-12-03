@@ -375,6 +375,7 @@ for (const run of RUNS) {
 
   // The switches: ask the server (with the scope), show the answer at once — on the card and to
   // window.crmLeadOptOut, which the Campaigns wizard reads — and keep it until the lead catches up.
+  await page.evaluate(() => setLeadTab('details'));   // one column (the conversation is open): the switches are in Details
   const MK = '#dpCmpSec .cmpl-switch[data-scope="marketing"] input', ALL = '#dpCmpSec .cmpl-switch[data-scope="all"] input';
   const settled = () => page.waitForFunction(() => { const i = document.querySelector('#dpCmpSec .cmpl-switch[data-scope="all"] input'); return i && !i.disabled; });
   const swState = () => page.evaluate(() => {
@@ -524,7 +525,7 @@ for (const run of RUNS) {
     return { shown: !sec.hidden, title: !!sec.querySelector('.sec-title'), rows: sec.querySelectorAll('.cmpl-row').length,
       sw: sec.querySelectorAll('.cmpl-switch input').length, h: Math.round(sec.getBoundingClientRect().height) };
   });
-  ok('no campaigns: only the switches, compact', c5.shown && !c5.title && c5.rows === 0 && c5.sw === 2 && c5.h < (run.name.startsWith('phone') ? 150 : 90), JSON.stringify(c5));
+  ok('no campaigns: only the switches, compact', c5.shown && !c5.title && c5.rows === 0 && c5.sw === 2 && c5.h < (run.name.startsWith('phone') ? 150 : 130) /* a narrower column on a laptop since 3 Dec: two lines */, JSON.stringify(c5));
   if (run.name === 'laptop-light' || run.name === 'phone-dark') {
     await page.evaluate(() => { const s = document.getElementById('dpCmpSec'); if (s) s.scrollIntoView({ block: 'center' }); });
     await wait(120);

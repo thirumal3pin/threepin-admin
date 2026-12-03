@@ -131,6 +131,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   console.log(viewport.width === 390 ? 'On a phone' : 'On a laptop');
   const page = await open(viewport);
   await page.evaluate(() => openDetail('B1'));
+  await page.evaluate(() => setLeadTab('match'));   // the matches are a tab: measured as someone reading them sees them
   await page.waitForTimeout(2500);
 
   const m = await page.evaluate(() => {
