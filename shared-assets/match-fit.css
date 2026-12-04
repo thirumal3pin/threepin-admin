@@ -7,7 +7,7 @@
    signal.
    ═══════════════════════════════════════════════════════════════════════ */
 
-:where(.pf-chips, .pf-table) {
+:where(.pf-chips, .pf-table, .pf-fold) {
   --pf-good: var(--pm-good, var(--green, #15803d));
   --pf-part: var(--pm-warn, var(--amber, #b45309));
   --pf-bad: var(--pm-bad, var(--red, #b91c1c));
@@ -15,7 +15,41 @@
   --pf-ink: var(--pm-ink, var(--ink, #1c1917));
   --pf-ink-3: var(--pm-ink-3, var(--ink3, #655e59));
   --pf-sunk: var(--pm-sunk, var(--bg2, #efede8));
+  --pf-line: var(--pm-line, var(--border, #e4e0d8));
+  --pf-ink-2: var(--pm-ink-2, var(--ink2, #44403c));
 }
+
+/* ── the reasons: one bar that opens and closes them ──
+   Closed it reads as a full-width button with a down arrow; open, it heads a box holding the reasons,
+   the arrow points up and the words say "Hide why". `details.pf-fold` beats each page's own
+   `.pm-fold > summary` / `.mt-more > summary`. */
+details.pf-fold {
+  margin-block-start: 10px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 10px;
+  background: color-mix(in oklab, var(--pf-sunk) 45%, transparent);
+}
+details.pf-fold[open] { padding-block-end: 10px; background: transparent; }
+details.pf-fold > summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0 -12px; padding: 7px 12px; min-block-size: 38px; border-radius: 9px; cursor: pointer;
+  font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--pf-ink);
+}
+details.pf-fold > summary::-webkit-details-marker { display: none; }
+details.pf-fold[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end: 1px solid var(--pf-line); margin-block-end: 6px; }
+details.pf-fold > summary:hover { background: var(--pf-sunk); }
+details.pf-fold > summary:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 2px; }
+.pf-tg-n { font-weight: 500; color: var(--pf-ink-3); }
+.pf-tg-c, details.pf-fold[open] > summary .pf-tg-o { display: none; }
+details.pf-fold[open] > summary .pf-tg-c { display: inline; }
+.pf-chev { flex: none; color: var(--pf-ink-2); }
+details.pf-fold[open] > summary .pf-chev, .pf-hide .pf-chev { rotate: 180deg; }
+.pf-hide {
+  display: flex; align-items: center; gap: 6px; margin-block-start: 10px; padding: 4px 10px;
+  min-block-size: 32px; border: 1px solid var(--pf-line); border-radius: 8px; background: transparent;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: var(--pf-ink-2); cursor: pointer;
+}
+.pf-hide:hover { background: var(--pf-sunk); }
+.pf-hide:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 2px; }
+@media (pointer: coarse) { details.pf-fold > summary, .pf-hide { min-block-size: 44px; } }
 
 /* ── chips ── */
 .pf-chips {
@@ -80,6 +114,6 @@
 .pf-ask { color: var(--pf-ink); font-weight: 600; }
 
 @media (forced-colors: active) {
-  .pf-chip, .pf-bar { border: 1px solid CanvasText; }
+  .pf-chip, .pf-bar, details.pf-fold, .pf-hide { border: 1px solid CanvasText; }
   .pf-bar i { background: CanvasText; }
 }

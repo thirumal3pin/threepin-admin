@@ -155,7 +155,7 @@
   // `fold` (the lead page): what fits, what does not and what to ask on one line, the full reasons one
   // tap away, and the actions above them — so several matches can be compared on one screen.
   function folded(m, open) {
-    if (FIT()) return `<details class="pm-fold" data-pm-fold="${esc(keyOf(m))}"${open ? ' open' : ''}><summary>Why — category by category</summary>${why(m)}${confidence(m)}</details>`;
+    if (FIT()) return `<details class="pm-fold pf-fold" data-pm-fold="${esc(keyOf(m))}"${open ? ' open' : ''}>${FIT().summary(m)}${why(m)}${confidence(m)}${FIT().hide()}</details>`;
     const names = list => { const all = [...new Set(list.map(x => x.label))]; return all.slice(0, 3).map(esc).join(', ') + (all.length > 3 ? ` +${all.length - 3}` : ''); };
     const bits = [['Fits', 'for', m.for], ['Check', 'against', m.against], ['Ask', 'unknown', m.unknown]]
       .filter(b => b[2] && b[2].length).map(b => `<span class="pm-fb ${b[1]}"><b>${b[0]}</b> ${names(b[2])}</span>`).join('');

@@ -142,9 +142,30 @@
     }).join('')}</ul>`;
   }
 
+  // The reasons' open / close bar (owner, 4 Dec 2026: the small grey "Why" line was not seen as
+  // something to tap). One full-width bar with an arrow, the same on every screen; its words say what a
+  // tap does ("Show why" / "Hide why"), and a second "Hide why" at the foot of the reasons closes them
+  // without scrolling back up. Used inside <details class="pf-fold">.
+  const CHEV = '<svg class="pf-chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function summary(m) {
+    const n = categories(m).length;
+    return `<summary class="pf-tg"><span class="pf-tg-l"><span class="pf-tg-o">Show why</span><span class="pf-tg-c">Hide why</span>`
+      + `<span class="pf-tg-n"> — ${n ? n + ' categor' + (n === 1 ? 'y' : 'ies') + ', one by one' : 'category by category'}</span></span>${CHEV}</summary>`;
+  }
+  const hide = () => `<button type="button" class="pf-hide">${CHEV}Hide why</button>`;
+
   // A chip tapped: open this match's reasons and bring that category's row into view. One listener for
   // the whole page; it finds the reasons inside the same card (lead page, property page or Match page).
   function onTap(ev) {
+    const shut = ev.target && ev.target.closest && ev.target.closest('button.pf-hide');
+    if (shut) {
+      const d = shut.closest('details');
+      if (!d) return;
+      d.open = false;
+      const s = d.querySelector(':scope > summary');
+      if (s) { s.focus({ preventScroll: true }); s.scrollIntoView({ block: 'nearest' }); }
+      return;
+    }
     const chip = ev.target && ev.target.closest && ev.target.closest('button.pf-chip');
     if (!chip) return;
     const card = chip.closest('.pm-row, .mt-card');
@@ -160,6 +181,6 @@
   }
   if (root.document && !root.__pinFitWired) { root.__pinFitWired = true; root.document.addEventListener('click', onTap); }
 
-  root.PinFit = { categories, chips, table, NAME, CORE };
+  root.PinFit = { categories, chips, table, summary, hide, NAME, CORE };
   if (typeof module === 'object' && module && module.exports) module.exports = root.PinFit;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

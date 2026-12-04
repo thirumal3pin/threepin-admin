@@ -563,6 +563,10 @@ function fitBlock(row, { client = false } = {}) {
 }
 const NEXT_WORDS = { 'Request this client’s details to work them': 'Request details to take this client' };
 const nextLine = row => (row.next && !row.vetoed ? `<p class="mt-next"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> <span><span class="sr">Next: </span>${esc(NEXT_WORDS[row.next] || shortWhy(row.next))}</span></p>` : '');
+// The reasons open and close from one bar (match-fit.js) when the categories are there to show.
+const fitFold = row => !!(globalThis.PinFit && (row.breakdown || []).length);
+const fitHide = row => (fitFold(row) ? PinFit.hide() : '');
+
 function breakdown(row) {
   const items = row.breakdown || [];
   if (!items.length) return '';
@@ -621,12 +625,13 @@ function propertyCard(row, i) {
         ${fitBlock(row)}
         ${nextLine(row)}
         ${alsoLine(row)}
-        <details class="mt-more">
-          <summary><i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Why this score</summary>
+        <details class="mt-more${fitFold(row) ? ' pf-fold' : ''}">
+          ${fitFold(row) ? PinFit.summary(row) : '<summary><i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Why this score</summary>'}
           ${confLine(row)}
           ${status ? `<p class="mt-stage">Stage: ${esc(status)}</p>` : ''}
           ${breakdown(row)}
           ${facts}
+          ${fitHide(row)}
         </details>
         ${upd ? `<p class="mt-upd">Updated ${esc(upd)}</p>` : ''}
         <p class="mt-reqres" role="status"></p>
@@ -699,11 +704,12 @@ function clientCard(row, i) {
         ${kv.length ? `<dl class="mt-kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
         ${fitBlock(row, { client: true })}
         ${restricted ? '' : nextLine(row)}
-        <details class="mt-more">
-          <summary><i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Why this score</summary>
+        <details class="mt-more${fitFold(row) ? ' pf-fold' : ''}">
+          ${fitFold(row) ? PinFit.summary(row) : '<summary><i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Why this score</summary>'}
           ${confLine(row)}
           ${row.reqText ? `<p class="mt-reqtext">“${esc(row.reqText)}”</p>` : ''}
           ${breakdown(row)}
+          ${fitHide(row)}
         </details>
         ${times.length ? `<p class="mt-upd">${times.join(' · ')}</p>` : ''}
         <p class="mt-reqres" role="status"></p>
