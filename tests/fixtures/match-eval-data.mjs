@@ -127,8 +127,10 @@ export const QUERIES = [
 
 // ── Reverse queries: property → clients ──
 export const REVERSE = [
-  { id: 'T5', test: 'TEST 5', details: { type: 'Apartment', bhk: 3, location: 'Anna Nagar', area: 2000, price: 30000000, deal: 'sale', condition: 'resale' }, g2: ['B01', 'B02', 'B11', 'B12', 'B19'], g1: ['B03', 'B10'], never: ['B04', 'B05', 'B06', 'B07', 'B09', 'B14', 'B15', 'S01', 'S04'] },
-  { id: 'T6', test: 'TEST 6', listingId: 'L01', g2: ['B01', 'B02', 'B11', 'B12', 'B19'], g1: ['B03', 'B10'], never: ['B05', 'B06', 'B07', 'B09', 'B14'] },
+  // B03 said "max 2.5 Cr": a 3 Cr flat is 20% over a limit they drew. Owner, 4 Dec 2026: "if requirement is
+  // up to 2 Cr, then below" — more than 10% over a stated limit is ruled out (was an acceptable alternative).
+  { id: 'T5', test: 'TEST 5', details: { type: 'Apartment', bhk: 3, location: 'Anna Nagar', area: 2000, price: 30000000, deal: 'sale', condition: 'resale' }, g2: ['B01', 'B02', 'B11', 'B12', 'B19'], g1: ['B10'], never: ['B03', 'B04', 'B05', 'B06', 'B07', 'B09', 'B14', 'B15', 'S01', 'S04'] },
+  { id: 'T6', test: 'TEST 6', listingId: 'L01', g2: ['B01', 'B02', 'B11', 'B12', 'B19'], g1: ['B10'], never: ['B03', 'B05', 'B06', 'B07', 'B09', 'B14'] },
   // Corrected after the first run (25 Nov 2026), and said so in the report: B17 (₹3 L a month) and
   // B18 (₹3.5 L) had been labelled alternatives for a ₹4.5 L a month building — 50% and 29% over
   // what they said they can pay, which no agent would offer. B07 (a plot buyer in Anna Nagar) had

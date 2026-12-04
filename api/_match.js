@@ -112,6 +112,9 @@ function shapeClient(row, lead, v, tenantId) {
     area: row.area, dealLabel: row.dealLabel, deal: row.deal, pct: row.pct, vetoed: row.vetoed, band: row.band, confidence: row.confidence, confidenceValue: row.confidenceValue,
     for: row.for.map(x => ({ ...x, why: scrub(x.why) })), against: row.against.map(x => ({ key: x.key, label: x.label, lost: x.lost, why: scrub(x.why) })),
     unknown: row.unknown.map(x => ({ key: x.key, label: x.label, why: scrub(x.why) })), vetoes: (row.vetoes || []).map(x => ({ key: x.key, label: x.label, why: scrub(x.why) })),
+    // Category by category (match-fit.js) — scores and reasons, never the client's budget figure.
+    breakdown: (row.breakdown || []).map(b => ({ key: b.key, label: b.label, s: b.s, of: b.of, points: b.points, unknown: !!b.unknown, veto: !!b.veto, over: b.over,
+      why: b.key === 'budget' ? (b.unknown ? 'Their budget is not known' : b.over > 0 ? 'Over their budget' : b.s >= 0.75 ? 'In their budget' : 'Under their budget') : scrub(b.why) })),
     budgetDiff: row.budgetDiff ? { within: row.budgetDiff.within, text: row.budgetDiff.within ? 'Within their budget' : 'Over their budget' } : null,
     location2: row.location2, interest: row.interest,
     owner: '', ownerName: row.ownerName === 'Office' ? 'Office' : row.ownerName && row.ownerName !== 'Unassigned' ? row.ownerName : 'Office',

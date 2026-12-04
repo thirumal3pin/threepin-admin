@@ -430,6 +430,27 @@
     try { if (G().resolveAll(t).length || ZONE_SAID.some(([, re]) => re.test(t.toLowerCase()))) n++; } catch (e) { /* no gazetteer */ }
     return n >= 2;
   }
+  // The part of a note that is a brief. "Visited SALC0001, not interested. Now looking for a property
+  // in Anna Nagar, 3 Cr" is a visit record AND the new requirement (owner, 4 Dec 2026): each sentence
+  // is read on its own, and a sentence that records a visit gives up what follows a change of mind
+  // ("now", "instead", "but", "looking for"…). Null when no part of it reads as a brief.
+  const CHANGE_CUE = /\b(?:now|instead|rather|but|changed|looking\s*(?:for|at)|wants?|needs?|prefers?)\b/gi;
+  function briefPart(text) {
+    const t = String(text || '');
+    if (isBrief(t)) return t;
+    const out = [];
+    for (const raw of t.split(SENTENCE_SPLIT)) {
+      const sentence = raw.trim();
+      if (isBrief(sentence)) { out.push(sentence); continue; }
+      if (!VISIT_SAID.test(sentence)) continue;
+      let last = null, m;
+      CHANGE_CUE.lastIndex = 0;
+      while ((m = CHANGE_CUE.exec(sentence))) last = m.index;
+      const tail = last != null ? sentence.slice(last) : '';
+      if (tail && isBrief(tail)) out.push(tail);
+    }
+    return out.length ? out.join('. ') : null;
+  }
   function leadTexts(lead) {
     const out = [];
     const add = (text, at, src, authority) => {
@@ -476,7 +497,14 @@
     // areas, budget, specs are modified over conversation or through latest notes, their matching
     // properties should change"). It counts as requirement text at the fields' authority, so the
     // newest of them wins. A visit record ("showed him the plot, he wants a flat") stays a note.
-    const noteAs = (text, at, src) => add(text, at, isBrief(text) ? 'Requirement (from a note)' : src, isBrief(text) ? 3 : 2);
+    // (4 Dec 2026) A note that records a visit AND states the new want gives both: the note as a
+    // note, and its brief part as the requirement.
+    const noteAs = (text, at, src) => {
+      const brief = briefPart(text);
+      if (brief && brief === String(text || '')) return add(text, at, 'Requirement (from a note)', 3);
+      add(text, at, src, 2);
+      if (brief) add(brief, at, 'Requirement (from a note)', 3);
+    };
     if (lead.lastNote) noteAs(lead.lastNote.text, lead.lastNote.createdAt, 'Latest note');
     (lead.notes || []).forEach(n => { if (n && !(lead.lastNote && n.createdAt === lead.lastNote.createdAt && n.text === lead.lastNote.text)) noteAs(n.text, n.createdAt, 'Note'); });
 
@@ -590,6 +618,12 @@
         return { min: lo, max: Math.round(lo * 1.6), firm: false, flexible: true, mode, minOnly: true,
           stated: 'above ' + fmtMoney(lo) + per, src: t.src, at: t.at };
       }
+      // One purchase figure ("budget 3 Cr") is "around 3 Cr": 2.5–3.5 Cr (owner, 4 Dec 2026), the same
+      // range the AI reads from "around 3 Cr" in a chat. A ceiling they drew ("under 3 Cr") stays one.
+      if (!ranged && !ceiling && mode === 'sale') {
+        return { min: Math.round(hi * 5 / 6), max: Math.round(hi * 7 / 6), firm: false, flexible: false, ceiling: false, mode, around: hi,
+          stated: 'around ' + fmtMoney(hi) + ' (' + fmtMoney(Math.round(hi * 5 / 6)) + ' – ' + fmtMoney(Math.round(hi * 7 / 6)) + ')', src: t.src, at: t.at };
+      }
       return {
         min: ranged ? lo : Math.round(lo * (mode === 'monthly' ? 0.75 : 0.7)),
         max: hi,
@@ -597,7 +631,7 @@
         flexible: flexible && !ceiling,
         ceiling,
         mode,
-        stated: (ranged ? fmtMoney(lo) + ' – ' : '') + fmtMoney(hi) + per,
+        stated: (ceiling && !ranged ? 'up to ' : '') + (ranged ? fmtMoney(lo) + ' – ' : '') + fmtMoney(hi) + per,
         src: t.src,
         at: t.at
       };
@@ -1308,7 +1342,50 @@
 
   // The properties this lead has already been shown, resolved against the
   // inventory. Doubles as the anchor source above and as a taste signal.
-  function seenProperties(lead, inventory) {
+  // Said no to it: a sentence that refuses and names the property, or says "this property / flat /
+  // site…" in a text that names it (or when it is the only one they were shown); the AI's
+  // deal-breakers naming it count too. Something keen said about it LATER takes it back.
+  const REFUSE_SAID = /\b(?:not\s*(?:interested|keen|happy|satisfied|suitable)|no\s*interest|(?:did|do|does)\s*(?:not|n'?t)\s*(?:like|want|suit)|didnt\s*(?:like|want)|dont\s*(?:like|want)|disliked|rejected|turned\s*(?:it\s*)?down|not\s*going\s*ahead|not\s*proceeding|vendam)\b/;
+  const KEEN_SAID = /\b(?:liked|likes|loved|interested|keen|accepted|negotiat\w*|token|advance|booked|shortlist\w*|finali[sz]ed)\b/;
+  // A sentence is read clause by clause: "ALWP0001 rented out, MYLA0007 rejected" says no to one of
+  // them only, and "accepted NGMA002 but rejected the other one" to neither. Commas inside brackets
+  // do not split ("(KDBMC001, ANRL003) rejected" is both).
+  const CLAUSE_SPLIT = /,(?![^()]*\))|\b(?:but|however|whereas|although|though)\b/;
+  const ANY_CODE = /\b[a-z]{2,6}\d{3,4}\b/;
+  const THIS_ONE = /\b(?:this|that|the)\s+(?:property|flat|apartment|site|building|plot|land|place|unit|space|house|villa|office|shop)\b/;
+  function turnedDown(code, texts, onlyOne, want) {
+    const key = String(code || '').toLowerCase();
+    if (!key) return null;
+    const named = new RegExp('\\b' + key.replace(/[^a-z0-9]/g, '') + '\\b');
+    let no = null, yes = 0;
+    const has = x => named.test(x.replace(/[^a-z0-9 ]/g, ''));
+    for (const t of texts || []) {
+      const aboutIt = has(fold(t.text));
+      for (const raw of String(t.text).split(SENTENCE_SPLIT)) {
+        let prev = null;
+        for (const part of raw.split(CLAUSE_SPLIT)) {
+          const s = fold(part || '');
+          if (!s.trim()) continue;
+          const here = has(s), other = !here && ANY_CODE.test(s);
+          const refuses = REFUSE_SAID.test(s);
+          // Said of it: it is named in the clause; or the clause names no property and either says
+          // "this flat / the site…" or follows the clause that named it ("Visited MYLA0004, rejected
+          // over Vastu").
+          const ofIt = here || (!other && !G().resolveAll(s).length && (((aboutIt || onlyOne) && THIS_ONE.test(s)) || prev === 'it'));
+          if (refuses && ofIt) {
+            if (!no || (t.at || 0) > no.at) no = { at: t.at || 0, quote: raw.trim().slice(0, 140), src: t.src };
+          } else if (here && KEEN_SAID.test(s)) yes = Math.max(yes, t.at || 0);
+          // Only a plain mention carries over: "accepted NGMA002 but rejected the other" does not.
+          prev = here && !refuses && !KEEN_SAID.test(s) ? 'it' : (here || other ? 'other' : prev);
+        }
+      }
+    }
+    for (const d of (want && want.dealBreakers) || []) {
+      if (named.test(fold(d).replace(/[^a-z0-9 ]/g, ''))) no = no || { at: 0, quote: d, src: 'AI read of the chat' };
+    }
+    return no && !(yes > no.at) ? no : null;
+  }
+  function seenProperties(lead, inventory, texts, want) {
     if (!inventory || !inventory.length) return [];
     const codes = (lead.propertyCodes || []).map(String);
     if (!codes.length) return [];
@@ -1324,12 +1401,15 @@
       const prof = propertyProfile(p);
       const key = String(p.propertyCode || '').toUpperCase();
       const visited = !!key && new RegExp('\\b' + key + '\\b', 'i').test(String(lead.siteVisitProperty || '') + ' ' + String((lead.ai && lead.ai.visit && lead.ai.visit.property) || ''));
+      const no = turnedDown(p.propertyCode || p.id, texts, codes.length === 1, want);
       out.push({
         p, label: p.propertyCode || p.name || p.id,
         priceLo: prof.priceLo, priceMode: prof.priceMode, areaLo: prof.areaLo, type: prof.type, localities: prof.localities,
         visited,
-        // Keen on it: visited, or still moving forward with it on the board (not lost, not on hold).
-        liked: visited || ['visit_pending', 'visit_done', 'negotiation'].includes(lead.ai && lead.ai.stage)
+        // Keen on it: visited, or still moving forward with it on the board (not lost, not on hold) —
+        // unless they said no to it.
+        liked: !no && (visited || ['visit_pending', 'visit_done', 'negotiation'].includes(lead.ai && lead.ai.stage)),
+        disliked: no
       });
     }
     return out;
@@ -1367,7 +1447,7 @@
       if (want.areasExcluded.length) texts.push({ text: 'Not interested in ' + want.areasExcluded.join(', '), at, src: 'AI read of the chat', authority: 3 });
       texts.sort((a, b) => (b.authority - a.authority) || (b.at - a.at));
     }
-    const seen = seenProperties(l, o.inventory);
+    const seen = seenProperties(l, o.inventory, texts, want);
 
     const deal = readDeal(l, texts, want);
     const dealHint = deal && deal.values.length === 1 ? deal.values[0] : null;
@@ -1382,6 +1462,27 @@
     const typed = budget && (/Reviewed requirement/.test(budget.src) || ((budget.at || 0) + 15 * 60000 >= aiAt && /Budget|Property \/ Locality|Requirement \(from a note\)/.test(budget.src)));
     if (want && want.budget && (!budget || !typed)) budget = want.budget;
     const localities = readLocalities(texts);
+    // The kind of property, when the client has since changed what they want without naming one
+    // (owner, 4 Dec 2026: asked about a commercial building on Arcot Road, now "3 Cr in Anna Nagar"):
+    // still their leaning, but no longer a reason to rule a property out. Only when the area or the
+    // money really moved away from what was said with the type, and nothing newer names a type.
+    if (types && !(types.stale)) {
+      const srcTexts = texts.filter(t => t.src === types.src);
+      const typeAt = Math.max(0, ...srcTexts.map(t => t.at || 0));
+      const srcText = srcTexts.map(t => t.text).join(' ');
+      let srcKeys = [], srcMoney = [];
+      try { srcKeys = G().resolveAll(srcText); srcMoney = moneySpans(srcText).filter(r => r[1] >= 5 * LAKH).map(r => r[1]); } catch (e) { /* no gazetteer */ }
+      const nowKeys = (localities && localities.keys) || [];
+      // Both sides must be a stated requirement — a type read from a summary of what they were shown,
+      // or an area read from one, is not the client changing their mind.
+      const stated = src => !!src && REQ_SRC.test(src) && texts.some(t => t.src === src && (t.authority || 0) >= 3 && (t.at || 0) > typeAt);
+      const typeStated = REQ_SRC.test(types.src);
+      const areaMoved = typeStated && srcKeys.length && nowKeys.length && !nowKeys.some(k => srcKeys.includes(k)) && localities.src !== types.src && stated(localities.src);
+      const moneyMoved = typeStated && srcMoney.length && budget && budget.max && budget.src !== types.src && (stated(budget.src) || (/AI read/.test(budget.src) && ((lead.ai && lead.ai.at) || 0) > typeAt)) && srcMoney.every(m => Math.abs(m / budget.max - 1) > 0.3);
+      const newerType = texts.some(t => (t.at || 0) > typeAt && REQ_SRC.test(t.src) && (TYPE_WORDS.some(w => w.re.test(fold(t.text))) || BHK_SAID.test(t.text)))
+        || (want && want.types.length && ((lead.ai && lead.ai.at) || 0) > typeAt);
+      if ((areaMoved || moneyMoved) && !newerType) types = Object.assign({}, types, { stale: { src: areaMoved ? localities.src : budget.src } });
+    }
     let size = readSize(texts);
     if (!size && want && want.sizeMin) size = { min: want.sizeMin, max: Math.round(want.sizeMin * 1.6), src: 'AI read of the chat' };
     // Grounds, cents or acres with no kind named is land: "4 grounds JV chennai".
@@ -1439,12 +1540,14 @@
     const lo = num(w.budget_min), hi = num(w.budget_max) || lo;
     if (hi && unit) {
       const mode = unit === 'per_month' ? 'monthly' : unit === 'lease_amount' ? 'lumpsum' : 'sale';
+      // "Up to 2 Cr", "under", "max", "kulla": their limit — 2 Cr and below (owner, 4 Dec 2026).
+      const limit = w.budget_is_limit === true;
       const okRange = mode === 'monthly' ? hi >= 3000 && hi < 50 * LAKH : hi >= 5 * LAKH && hi <= 500 * CR;
       if (okRange) {
         const ranged = lo && hi > lo * 1.02;
         budget = {
-          min: ranged ? lo : Math.round(hi * (mode === 'monthly' ? 0.75 : 0.7)), max: hi, firm: !ranged, flexible: false, mode,
-          stated: (ranged ? fmtMoney(lo) + ' – ' : '') + fmtMoney(hi) + (mode === 'monthly' ? ' a month' : mode === 'lumpsum' ? ' lease' : ''),
+          min: ranged ? lo : Math.round(hi * (mode === 'monthly' ? 0.75 : 0.7)), max: hi, firm: !ranged, flexible: false, mode, ceiling: limit && !ranged,
+          stated: (limit && !ranged ? 'up to ' : '') + (ranged ? fmtMoney(lo) + ' – ' : '') + fmtMoney(hi) + (mode === 'monthly' ? ' a month' : mode === 'lumpsum' ? ' lease' : ''),
           src: 'AI read of the chat'
         };
       }
@@ -1571,6 +1674,12 @@
       if (b.flex === 'minimum' || (!b.max && b.min)) prof.budget = { min: b.min || b.max, max: Math.round((b.min || b.max) * 1.6), firm: false, flexible: true, minOnly: true, mode, stated: 'above ' + fmtMoney(b.min || b.max) + per, src };
       else {
         const ranged = b.min && b.max > b.min * 1.02;
+        // One purchase figure that is not a limit ("3 Cr", "around 3 Cr"): 2.5–3.5 Cr, as readBudget.
+        // A reviewer who marked it "fixed" or "maximum" meant that figure and no more.
+        if (!ranged && mode === 'sale' && b.flex !== 'maximum' && b.flex !== 'fixed') {
+          prof.budget = { min: Math.round(b.max * 5 / 6), max: Math.round(b.max * 7 / 6), firm: false, flexible: false, ceiling: false, mode, around: b.max,
+            stated: 'around ' + fmtMoney(b.max) + ' (' + fmtMoney(Math.round(b.max * 5 / 6)) + ' – ' + fmtMoney(Math.round(b.max * 7 / 6)) + ')', src };
+        } else
         prof.budget = { min: ranged ? b.min : Math.round(b.max * (mode === 'monthly' ? 0.75 : 0.7)), max: b.max, firm: !ranged,
           flexible: b.flex === 'approximate' || b.flex === 'negotiable', ceiling: b.flex === 'maximum', mode, stated: (ranged ? fmtMoney(b.min) + ' – ' : '') + fmtMoney(b.max) + per, src };
       }
@@ -2022,7 +2131,7 @@
           const over = p.psfLo / r.budget.max;
           if (over <= 1) return { s: 1, why: `₹${Math.round(p.psfLo).toLocaleString('en-IN')}/sq ft — inside their ₹${Math.round(r.budget.max).toLocaleString('en-IN')}/sq ft` };
           const sc = over <= 1.05 ? 0.85 : over <= 1.12 ? 0.6 : over <= 1.25 ? 0.3 : 0.08;
-          return { s: sc, why: `₹${Math.round(p.psfLo).toLocaleString('en-IN')}/sq ft — ${Math.round((over - 1) * 100)}% over their ₹${Math.round(r.budget.max).toLocaleString('en-IN')}/sq ft` };
+          return { s: sc, over: over - 1, why: `₹${Math.round(p.psfLo).toLocaleString('en-IN')}/sq ft — ${Math.round((over - 1) * 100)}% over their ₹${Math.round(r.budget.max).toLocaleString('en-IN')}/sq ft` };
         }
         // Their budget is known and this property's price is not ("DM for price"): it cannot be shown as
         // worth a call until someone has the price — a 5 BHK villa may be far past a 2 Cr budget
@@ -2048,6 +2157,9 @@
         // budget counts, since the cheaper variant is the one to offer.
         if (lo <= max && hi >= floor) {
           const head = max > 0 ? Math.round((1 - Math.max(lo, floor) / max) * 100) : 0;
+          // Inside only thanks to a budget they called flexible: still say how far over the figure they said.
+          const past = lo > r.budget.max ? lo / r.budget.max - 1 : 0;
+          if (past >= 0.005) return { s: 1, over: past, why: `${shown}${per} — ${Math.round(past * 100)}% over ${theirs}, which they said is flexible` };
           return { s: 1, why: `${shown}${per} — inside ${theirs}${head >= 8 && lo === hi ? ` (${head}% of headroom)` : ''}` };
         }
 
@@ -2112,8 +2224,11 @@
           return { s, veto: `${pct}% over ${theirs}, and they have called a property too expensive more than once` };
         }
         if (stretch > 2.2) return { s, veto: `${fmtMoney(lo)}${per} is ${pct}% over ${theirs}` };
+        // A limit they drew ("up to 2 Cr" — owner, 4 Dec 2026: "then below"): a little over is worth a
+        // mention (yellow), more than 10% over is out.
+        if (r.budget.ceiling && over > 1.10) return { s, over: over - 1, veto: `${fmtMoney(lo)}${per} is ${pct}% over their limit of ${fmtMoney(r.budget.max)}${per}` };
         return {
-          s, cap: capRange,
+          s, cap: capRange, over: lo / r.budget.max - 1,
           why: `${fmtMoney(lo)}${per} — ${pct}% over ${theirs}`
             + (s >= 0.78 ? ', close enough to put to them' : (band ? ` — ${band}` : ''))
         };
@@ -2291,6 +2406,10 @@
       score(r, p) {
         // Not known what they want: for a home that is a fair coin, but most of our clients want a home —
         // so for land or commercial space it is a long way from a yes.
+        if (r.types && r.types.stale && r.types.values.length && !r.types.values.includes(p.type) && p.type && p.type !== 'Other') {
+          const was = r.types.values.map(t => (S().TYPE_LABEL[t] || t).toLowerCase()).join(' / ');
+          return { s: 0.45, why: `${S().TYPE_LABEL[p.type] || p.type} — they first asked for ${was}; their latest brief does not say`, ask: `Ask whether they still want ${was}` };
+        }
         if (!r.types || !r.types.values.length) {
           const u = unknown('the kind of property they want is not known', 'Ask: flat, villa, house or plot?');
           if (p.type === 'Plot' || p.type === 'Commercial') { u.prior = 0.25; u.cap = 0.72; }
@@ -2417,7 +2536,7 @@
         if (r.possession.want === 'by') {
           const need = r.possession.label || fmtMonth(r.possession.at);
           if (p.ready) return { s: 1, why: `ready now, ahead of ${need}` };
-          if (!at) return { s: 0.3, why: `no possession date on record, and they need it ${need}` };
+          if (!at) return { unknown: true, prior: 0.3, why: `no possession date on record, and they need it ${need}`, ask: 'Ask the owner for the handover date' };
           if (at <= r.possession.at) return { s: 1, why: `hands over ${when}, inside their deadline (${need})` };
           const late = (at - r.possession.at) / (30 * DAY);
           return { s: late <= 3 ? 0.6 : late <= 6 ? 0.4 : late <= 12 ? 0.2 : 0.08, why: `hands over ${when}, about ${Math.max(1, Math.round(late))} months after they need it (${need})` };
@@ -2463,6 +2582,25 @@
     },
 
     {
+      key: 'turned_down', label: 'Like one they turned down', weight: 24,
+      // The other side of taste (owner, 4 Dec 2026): they saw a 6 Cr building on Arcot Road and said
+      // no, so the next 6 Cr building on Arcot Road is a weaker match. Only ever scored against.
+      score(r, p) {
+        const same = x => x.p === p.p || (x.p.id != null && x.p.id === (p.p && p.p.id));
+        const no = (r.seen || []).filter(x => x.disliked && !same(x));
+        for (const x of no) {
+          let v = 0;
+          if (x.type && x.type === p.type) v += 0.3;
+          const km = p.localities[0] && x.localities[0] ? G().distanceKm(p.localities[0], x.localities[0]) : null;
+          if (km != null) v += km <= 3 ? 0.4 : km <= 6 ? 0.2 : 0;
+          if (x.priceLo && p.priceLo && x.priceMode === p.priceMode) v += Math.abs(p.priceLo / x.priceLo - 1) <= 0.25 ? 0.3 : 0;
+          if (v >= 0.7) return { s: 0, why: `much like ${x.label}, which they turned down`, quote: x.disliked.quote };
+        }
+        return null;
+      }
+    },
+
+    {
       key: 'taste', label: 'Like what they liked', weight: 6,
       // Revealed taste: a property close to one they visited or were keen on — same kind, same
       // part of town, same money — is the likeliest yes. Only ever scored for, never against:
@@ -2491,7 +2629,7 @@
         if (!r.facets.vastu) return null;
         return p.vastu
           ? { s: 1, why: 'Vastu compliant, which they asked for' }
-          : { s: 0.15, why: 'no Vastu compliance recorded, and they asked for it' };
+          : { unknown: true, prior: 0.15, why: 'no Vastu compliance recorded, and they asked for it', ask: 'Ask the owner whether it is Vastu compliant' };
       }
     },
 
@@ -2505,11 +2643,11 @@
           if (p.type !== 'Plot') return null;
           return p.approvals.length
             ? { s: 1, why: `${p.approvals.join(' / ')} approved` }
-            : { s: 0.3, why: 'no approval recorded — worth confirming before showing a plot' };
+            : { unknown: true, prior: 0.3, why: 'no approval recorded — worth confirming before showing a plot', ask: 'Ask for the approval (DTCP / CMDA)' };
         }
         const have = want.filter(a => p.approvals.includes(a));
         if (have.length) return { s: 1, why: `${have.join(' / ')} approved, as they asked` };
-        return { s: 0.15, why: `no ${want.join(' / ')} approval on record` };
+        return { unknown: true, prior: 0.15, why: `no ${want.join(' / ')} approval on record`, ask: `Ask whether it is ${want.join(' / ')} approved` };
       }
     },
 
@@ -2518,7 +2656,7 @@
       score(r, p) {
         const want = r.facets.facing;
         if (!want || !want.length) return null;
-        if (!p.facing.length) return { s: 0.3, why: 'facing not recorded' };
+        if (!p.facing.length) return { unknown: true, prior: 0.3, why: 'facing not recorded', ask: 'Ask which way it faces' };
         const have = want.filter(f => p.facing.includes(f));
         return have.length
           ? { s: 1, why: `${have.join(' / ')} facing, as they asked` }
@@ -2560,7 +2698,7 @@
         // not a gap.
         const min = r.facets.roadWidthMin;
         if (!min) return null;
-        if (p.roadWidth == null) return { s: 0.35, why: 'road width not recorded' };
+        if (p.roadWidth == null) return { unknown: true, prior: 0.35, why: 'road width not recorded', ask: 'Ask the width of the approach road' };
         if (p.roadWidth >= min) return { s: 1, why: `${p.roadWidth} ft approach road, at or above the ${min} ft they wanted` };
         const ratio = p.roadWidth / min;
         return { s: ratio >= 0.8 ? 0.55 : 0.15, why: `${p.roadWidth} ft approach road against the ${min} ft they wanted` };
@@ -2591,7 +2729,7 @@
         if (p.loanEligible || p.approvals.includes('RERA') || p.approvals.includes('CMDA')) {
           return { s: 1, why: 'bank-fundable on record, and they are buying on a loan' };
         }
-        return { s: 0.35, why: 'loan eligibility not recorded, and they are buying on a loan' };
+        return { unknown: true, prior: 0.35, why: 'loan eligibility not recorded, and they are buying on a loan', ask: 'Ask whether banks fund it' };
       }
     },
 
@@ -2828,7 +2966,7 @@
       breakdown.push({
         key: attr.key, label: attr.label, s,
         points: round1(points), of: w,
-        why: res.why || res.veto, veto: !!res.veto
+        why: res.why || res.veto, veto: !!res.veto, ...(res.quote ? { quote: res.quote } : {}), ...(res.over > 0 ? { over: Math.round(res.over * 1000) / 1000 } : {})
       });
     }
 
@@ -2868,7 +3006,7 @@
 
     const againstList = breakdown
       .filter(b => !b.unknown && b.s < 0.75 && b.why && !b.veto)
-      .map(b => ({ key: b.key, label: b.label, why: b.why, lost: round1(b.of - b.points), partial: b.s >= 0.4 }))
+      .map(b => ({ key: b.key, label: b.label, why: b.why, lost: round1(b.of - b.points), partial: b.s >= 0.4, ...(b.quote ? { quote: b.quote } : {}) }))
       .concat(objections.map(o => ({ key: o.kind, label: o.label, why: o.why, lost: round1(o.points), quote: o.quote, at: o.at })))
       .sort((a, b) => b.lost - a.lost);
 

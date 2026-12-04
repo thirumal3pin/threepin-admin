@@ -97,10 +97,11 @@ function extraction() {
     if ('anywhere' in e) check('anywhere', !!(r.localities && r.localities.anywhere), e.anywhere);
     if ('corridor' in e) check('corridor', r.localities && r.localities.corridors && r.localities.corridors.includes(e.corridor) ? e.corridor : null, e.corridor);
     if ('radiusKm' in e) check('radius', r.localities ? r.localities.radiusKm || null : null, e.radiusKm);
-    if ('budgetMax' in e) check('budget', r.budget ? Math.round(r.budget.max) : null, e.budgetMax);
+    // The figure they said: a bare "3 Cr" is read as around it (2.5–3.5 Cr, owner 4 Dec 2026), so it is `around`.
+    if ('budgetMax' in e) check('budget', r.budget ? Math.round(r.budget.around || r.budget.max) : null, e.budgetMax);
     if ('budgetMin' in e) check('budget min', r.budget ? Math.round(r.budget.min) : null, e.budgetMin);
     if ('mode' in e) check('budget kind', r.budget ? r.budget.mode : null, e.mode);
-    if ('flexible' in e) check('flexible', !!(r.budget && r.budget.flexible), e.flexible);
+    if ('flexible' in e) check('flexible', !!(r.budget && (r.budget.flexible || r.budget.around)), e.flexible);
     if ('sizeMin' in e) check('size', r.size ? Math.round(r.size.min) : null, e.sizeMin);
     if ('sizeMax' in e) check('size max', r.size ? Math.round(r.size.max) : null, e.sizeMax);
     if ('sizeUnit' in e) check('land unit', r.size ? r.size.unit || null : null, e.sizeUnit);

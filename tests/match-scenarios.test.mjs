@@ -14,7 +14,7 @@ import * as D from './fixtures/match-eval-data.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const load = f => new Function(fs.readFileSync(path.join(here, '..', ...f.split('/')), 'utf8'))();
-['dashboard-assets/search-engine.js', 'shared-assets/chennai-geo.js', 'shared-assets/area-model.js', 'shared-assets/match-engine.js', 'shared-assets/match-sources.js'].forEach(load);
+['dashboard-assets/search-engine.js', 'shared-assets/chennai-geo.js', 'shared-assets/area-model.js', 'shared-assets/match-engine.js', 'shared-assets/match-sources.js', 'shared-assets/match-fit.js'].forEach(load);
 const M = globalThis.PinMatch, PS = globalThis.PinSources, G = globalThis.PinGeo;
 
 let passed = 0, failed = 0;
@@ -84,7 +84,7 @@ section('TEST 4 / 7 — 3 BHK ~2,000 sq ft in Anna Nagar (or Kilpauk), ~₹3 Cr'
   const r7 = find('3 BHK in Anna Nagar or Kilpauk, budget around ₹3 Cr');
   check('both places are understood', ['P02', 'P03', 'P04', 'L01', 'S01'].every(id => ids(r7).slice(0, 6).includes(id)), ids(r7).join());
   const req = M.briefProfile('3 BHK in Anna Nagar or Kilpauk, budget around ₹3 Cr', {});
-  check('"around" makes the budget flexible', req.budget.flexible === true);
+  check('"around ₹3 Cr" is 2.5–3.5 Cr (owner, 4 Dec 2026)', req.budget.around === 3e7 && req.budget.min === 25e6 && req.budget.max === 35e6, JSON.stringify(req.budget));
 }
 
 section('TEST 5 — a 3BHK in Anna Nagar, 2,000 sq ft, ₹3 Cr: who wants it?');
@@ -181,7 +181,7 @@ section('Several requirements on one client');
   check('the JV land finds the client through their SECOND requirement', back.includes('B19'), back.join());
   const it = PS.cleanItem({ deal: 'buy', types: ['apartment', 'castle'], bhk: [3, 99], budget: { max: 3e7, unit: 'total', flex: 'approximate' }, locations: ['Adyar'], extra: '<script>' });
   check('a structured requirement is cleaned before use', it.types.join() === 'apartment' && it.bhk.join() === '3' && !('extra' in it));
-  check('…and written back as words the same readers parse', /3 BHK apartment in Adyar/.test(M.reqSentence(it)) && M.briefProfile(M.reqSentence(it), {}).budget.max === 3e7);
+  check('…and written back as words the same readers parse', /3 BHK apartment in Adyar/.test(M.reqSentence(it)) && M.briefProfile(M.reqSentence(it), {}).budget.around === 3e7);
 }
 
 section('A reviewed requirement that has gone out of date');
@@ -191,7 +191,7 @@ section('A reviewed requirement that has gone out of date');
   check('fresh: the reviewed version is read first', M.requirementProfiles(reviewed, {})[0].reqStale === false && M.requirementProfiles(reviewed, {})[0].budget.max === 3e7);
   const edited = { ...reviewed, budget: '4.5 Cr' };
   const p0 = M.requirementProfiles(edited, {})[0];
-  check('the CRM budget changed after review: the newer words win, and it is flagged', p0.reqStale === true && p0.budget.max === 4.5e7, p0.budget && p0.budget.max);
+  check('the CRM budget changed after review: the newer words win, and it is flagged', p0.reqStale === true && p0.budget.around === 4.5e7, p0.budget && p0.budget.around);
 }
 
 section('Parts of the city, unknown kinds, far under budget (found on the live data, 24 Nov 2026)');
@@ -239,8 +239,8 @@ section('Found by the page test on the live data (24 Nov 2026)');
   check('S3 a phone number in the price cell is never a price', ph.priceLo == null, ph.priceLo);
   // S14
   check('S14 a property\'s quoted price is not the client\'s budget', !b('ANR003 is priced at ₹3.25 Cr. Interested in Anna Nagar 3BHK').budget);
-  check('S14 …but their own budget beside it is', b('ANR003 is priced at ₹3.25 Cr. Budget 3 Cr for a 3BHK in Anna Nagar').budget.max === 3e7);
-  check('S7 the budget is said as an amount, never the whole sentence', b('Looking for 3BHK in Anna Nagar, budget around 3 crores, ready to move').budget.stated === '₹3 Cr');
+  check('S14 …but their own budget beside it is', b('ANR003 is priced at ₹3.25 Cr. Budget 3 Cr for a 3BHK in Anna Nagar').budget.around === 3e7);
+  check('S7 the budget is said as an amount, never the whole sentence', b('Looking for 3BHK in Anna Nagar, budget around 3 crores, ready to move').budget.stated === 'around ₹3 Cr (₹2.5 Cr – ₹3.5 Cr)', b('Looking for 3BHK in Anna Nagar, budget around 3 crores, ready to move').budget.stated);
   // S10
   check('S10 "3 Cr + GST" is the tax, not GST Road', (x => !(x.localities.corridors || []).includes('GST') && !x.localities.keys.includes('tambaram'))(b('3bhk T Nagar, 3 Cr + GST')));
   // S12
@@ -328,6 +328,83 @@ section('The API — who sees what');
   api.__setAi(async () => { throw new Error('down'); });
   const down = await api.structureText('something else entirely, 2bhk velachery');
   check('the AI being down is reported, not hidden', down.ok === false && /down/.test(down.error));
+}
+
+section('Owner, 4 Dec 2026 — saw a 6 Cr building in Saligramam, said no, now wants 3 Cr in Anna Nagar');
+{
+  const NOW = Date.parse('2026-12-04T10:00:00+05:30'), DAY = 86400000;
+  const prop = (id, name, location, type, config, price) => ({ id, propertyCode: id, tenantId: 't', name, location, zone: 'Chennai West', type, config, startingPrice: price, availability: 'Available', saleType: 'Resale' });
+  const inv = [
+    prop('SALC0001', 'Pre-Leased Commercial Building for Sale - Arcot Road, Saligramam', 'Arcot Road, Saligramam, Chennai', 'Commercial Building', 'Commercial', '₹6.50 Cr'),
+    prop('SALC0009', 'Commercial Building for Sale - Arcot Road, Saligramam', 'Arcot Road, Saligramam, Chennai', 'Commercial Building', 'Commercial', '₹6 Cr'),
+    prop('ANRC0009', 'Commercial Space for Sale - Anna Nagar 2nd Avenue', '2nd Avenue, Anna Nagar, Chennai', 'Commercial Space', 'Commercial', '₹3 Cr'),
+    prop('ANRA0009', '3BHK Apartment for Sale - Anna Nagar', 'Anna Nagar, Chennai', 'Apartment', '3 BHK', '₹3.1 Cr')
+  ];
+  const lead = { id: 'SC1', tenantId: 't', name: 'Scenario', enquiryType: 'Property Enquiry', propertyInterest: 'SALC0001 - Commercial building, Arcot Road Saligramam', budget: '6.5 Cr',
+    createdAt: NOW - 14 * DAY, updatedAt: NOW - DAY, fieldAt: { propertyInterest: NOW - 14 * DAY, budget: NOW - 14 * DAY }, propertyCodes: ['SALC0001'],
+    siteVisitProperty: 'SALC0001', siteVisitStatus: 'done', ai: { stage: 'visit_done' } };
+  const rows = l => M.propertiesFor(l, inv, { now: NOW, includeVetoed: true, includeSeen: true, minPct: 0 });
+  const at = (r, id) => r.find(x => x.p.id === id);
+  const usable = x => x && !x.vetoed;
+
+  const note = 'Visited SALC0001, not interested in this property. Now looking for a property in Anna Nagar, budget 3 Cr.';
+  const byNote = rows({ ...lead, lastNote: { text: note, createdAt: NOW - 2 * DAY } });
+  check('a note that records the visit AND the new want: the want is read', usable(at(byNote, 'ANRC0009')) && at(byNote, 'ANRC0009').pct >= 85, JSON.stringify(at(byNote, 'ANRC0009') && at(byNote, 'ANRC0009').pct));
+  check('…and the next 6 Cr Saligramam building is out', !usable(at(byNote, 'SALC0009')));
+  check('…an Anna Nagar flat at the money is offered, below the commercial one (they first asked for commercial)', usable(at(byNote, 'ANRA0009')) && at(byNote, 'ANRA0009').pct < at(byNote, 'ANRC0009').pct);
+
+  const byAi = rows({ ...lead, ai: { stage: 'visit_done', at: NOW - 2 * DAY, want: { deal: 'buy', budget_min: 25000000, budget_max: 35000000, budget_unit: 'total', areas: ['Anna Nagar'], types: [], bhk: [], deal_breakers: ['turned down SALC0001'], areas_excluded: [] } } });
+  check('the same change read by the AI from the chat', usable(at(byAi, 'ANRC0009')) && usable(at(byAi, 'ANRA0009')) && !usable(at(byAi, 'SALC0009')));
+  check('…and the look-alike says it is like the one they turned down', (at(byAi, 'SALC0009').against || []).some(a => /turned down/.test(a.why || '')));
+
+  const before = at(rows(lead), 'SALC0009').pct;
+  const after = at(rows({ ...lead, lastNote: { text: 'Client visited SALC0001 - not interested in this building, the frontage is small.', createdAt: NOW - 2 * DAY } }), 'SALC0009').pct;
+  check('still after 6 Cr commercial, but said no to SALC0001: its look-alike drops below "Strong match"', before >= 85 && after < 85 && after >= 70, before + ' → ' + after);
+
+  const seen = l => M.requirementProfiles(l, { now: NOW, inventory: inv })[0].seen.find(x => x.label === 'SALC0001');
+  check('a price complaint is not a no', !seen({ ...lead, lastNote: { text: 'Not happy with the price, asked owner for 6 Cr.', createdAt: NOW - DAY } }).disliked);
+  check('"X rented out, Y rejected" is a no to Y only', !seen({ ...lead, ai: { at: NOW, evidence: 'SALC0001 rented out, ANRC0009 rejected as too old.' } }).disliked);
+  check('"accepted X but rejected the other" is not a no to X', !seen({ ...lead, ai: { at: NOW, evidence: 'Lead accepted SALC0001 at 6.2 Cr but rejected Sri Suprabhatham as too expensive.' } }).disliked);
+  check('"Visited X, rejected over Vastu" is a no to X', !!seen({ ...lead, ai: { at: NOW, evidence: 'Visited SALC0001, rejected due to Vastu issues.' } }).disliked);
+  check('keen on it later takes the no back', !seen({ ...lead, notes: [{ text: 'Not interested in SALC0001.', createdAt: NOW - 3 * DAY }, { text: 'Client is now keen on SALC0001, negotiating at 6 Cr.', createdAt: NOW - DAY }] }).disliked);
+  const same = M.requirementProfiles({ ...lead, ai: { at: NOW - DAY, want: { deal: 'buy', areas: ['Saligramam'], types: [], bhk: [], budget_min: 0, budget_max: 65000000, budget_unit: 'total' } } }, { now: NOW, inventory: inv })[0];
+  check('the AI repeating the same area keeps the type firm', !same.types.stale);
+
+  // Owner, 4 Dec 2026: "show flat as a partial match, but when notes or their requirement updated as
+  // commercial building only and no residential, then no".
+  const strict = rows({ ...lead, lastNote: { text: 'Visited SALC0001, not interested. Now wants a commercial building only, no residential, in Anna Nagar, budget 3 Cr.', createdAt: NOW - 2 * DAY } });
+  check('"commercial building only, no residential" in the newer note: the Anna Nagar flat is out', !usable(at(strict, 'ANRA0009')), JSON.stringify(at(strict, 'ANRA0009') && at(strict, 'ANRA0009').pct));
+  check('…and the Anna Nagar commercial space still matches', usable(at(strict, 'ANRC0009')) && at(strict, 'ANRC0009').pct >= 70, JSON.stringify(at(strict, 'ANRC0009') && at(strict, 'ANRC0009').pct));
+  const strictAi = rows({ ...lead, ai: { stage: 'visit_done', at: NOW - 2 * DAY, want: { deal: 'buy', budget_min: 25000000, budget_max: 35000000, budget_unit: 'total', areas: ['Anna Nagar'], types: ['commercial'], bhk: [], deal_breakers: ['no residential', 'turned down SALC0001'], areas_excluded: [] } } });
+  check('the same read by the AI: the flat is out', !usable(at(strictAi, 'ANRA0009')));
+}
+
+section('Owner, 4 Dec 2026 — the fit category by category (budget %, area %… red / yellow / green)');
+{
+  const F = globalThis.PinFit;
+  const m = { breakdown: [
+      { key: 'deal', label: 'Rent or buy', s: 1, why: 'for sale' },
+      { key: 'budget', label: 'Budget', s: 1, over: 0.03, why: '₹3.1 Cr — 3% over their ₹3 Cr budget, which they said is flexible' },
+      { key: 'locality', label: 'Location', s: 0.92, why: 'Anna Nagar' },
+      { key: 'size', label: 'Size', s: 0.7, why: 'smaller than asked' },
+      { key: 'possession', label: 'Possession', s: 0.3, unknown: true, why: 'no possession date on record' },
+      { key: 'type', label: 'Property type', s: 0, veto: true, why: 'a plot' }
+    ], vetoes: [{ key: 'type', label: 'Property type', why: 'a plot, and they want a flat' }],
+    unknown: [{ key: 'possession', label: 'Possession', why: 'no possession date on record', ask: 'Ask the owner for the handover date' }], against: [] };
+  const c = F.categories(m), by = k => c.find(x => x.key === k);
+  check('each category has its own % and colour', by('locality').pct === 92 && by('locality').state === 'good' && by('size').state === 'part');
+  check('over budget is never green, and says how far over', by('budget').state === 'part' && /3% over/.test(F.chips(m)));
+  check('a fact not on record is a question, not a red gap', by('possession').state === 'unknown' && /Ask the owner/.test(F.table(m)));
+  check('what rules it out comes first, then the gaps', c[0].key === 'type' && c[0].state === 'out' && c[c.length - 1].state === 'good');
+  check('rent / buy is only shown when it does not fit', !/data-pf-k="deal"/.test(F.chips(m)) && /data-pf-k="deal"/.test(F.table(m)));
+  check('colour is never alone: every chip has a mark and a word', (F.chips(m).match(/class="pf-m"/g) || []).length === (F.chips(m).match(/class="pf-sr"/g) || []).length);
+  check('a "not known" says whom to ask', by('possession').who === 'owner' && /Possession<\/span> · <b class="pf-p">ask owner/.test(F.chips(m)));
+  const cl = F.categories({ breakdown: [{ key: 'size', label: 'Size', s: 0.5, unknown: true, why: 'not stated' }], unknown: [{ key: 'size', label: 'Size', ask: 'Ask the size they need' }] });
+  check('…the client, for what they need', cl[0].who === 'client');
+  const mh = F.categories({ breakdown: [{ key: 'specs', label: 'What they asked for', s: 0.75, why: 'has parking; east-facing not on record' }], unknown: [{ key: 'specs:east-facing', label: 'east-facing', ask: 'Check with the owner: east-facing' }] });
+  check('must-haves with one still unconfirmed are partly, not a tick', mh[0].state === 'part' && /east-facing/.test(mh[0].ask));
+  const far = F.categories({ breakdown: [{ key: 'budget', label: 'Budget', s: 0.55, over: 0.22, why: '22% over' }] });
+  check('more than 15% over budget is red', far[0].state === 'gap');
 }
 
 console.log('\n' + '─'.repeat(64));

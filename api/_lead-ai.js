@@ -59,11 +59,13 @@ export const LEAD_AI_SCHEMA = {
     want: nullable({
       type: 'object',
       additionalProperties: false,
-      required: ['deal', 'budget_min', 'budget_max', 'budget_unit', 'areas', 'bhk', 'types', 'ready_by', 'size_sqft_min', 'must_have', 'deal_breakers', 'areas_excluded', 'other_requirements'],
+      required: ['deal', 'budget_min', 'budget_max', 'budget_is_limit', 'budget_unit', 'areas', 'bhk', 'types', 'ready_by', 'size_sqft_min', 'must_have', 'deal_breakers', 'areas_excluded', 'other_requirements'],
       properties: {
         deal: { type: 'string', enum: ['buy', 'rent', 'lease', 'either', 'unknown'] },
         budget_min: nullable({ type: 'number' }),
         budget_max: nullable({ type: 'number' }),
+        // "Up to 2 Cr" / "under" / "max" / "within" / "kulla": a limit, so 2 Cr and below.
+        budget_is_limit: nullable({ type: 'boolean' }),
         budget_unit: { type: 'string', enum: ['total', 'per_month', 'lease_amount', 'unknown'] },
         areas: { type: 'array', items: { type: 'string' } },
         bhk: { type: 'array', items: { type: 'integer' } },
@@ -131,12 +133,12 @@ export const LEAD_AI_SYSTEM = [
   '',
   'WANT — buyers and tenants only (intent buy, rent or invest); null for sell, rent_out, vendor and unclear. What THEY are looking for, from the lead\'s own words, the team notes and TailorTalk\'s requirement profile — never from a property 3 PIN sent or an ad they pasted. Latest statement wins.',
   '- deal: buy, rent (monthly), lease (lump-sum lease deposit), either (only if they said they are open to both), unknown.',
-  '- budget_min / budget_max in rupees (1.5 Cr = 15000000, 45k = 45000); budget_unit total (purchase), per_month (rent) or lease_amount; null and "unknown" when not stated. One figure → budget_max only. When the budget, areas, bedrooms or type changed over time, give ONLY the latest statement — take min and max from that one statement, never an old minimum with a new maximum (earlier "1.3 to 1.5 Cr", later "1.8 to 2 Cr" → 18000000 to 20000000), and list only the latest areas.',
+  '- budget_min / budget_max in rupees (1.5 Cr = 15000000, 45k = 45000); budget_unit total (purchase), per_month (rent) or lease_amount; null and "unknown" when not stated. One purchase figure that is NOT a limit ("3 Cr", "around 3 Cr", "approx 3 Cr") means around it: budget_min = the figure × 5/6 and budget_max = the figure × 7/6 (3 Cr → 25000000 to 35000000), budget_is_limit false. A limit ("up to 2 Cr", "under 2 Cr", "below", "max", "within", "not more than", "kulla") → budget_max 20000000, budget_min null, budget_is_limit true. A rent: budget_max only. A range they stated → their min and max, budget_is_limit false. When the budget, areas, bedrooms or type changed over time, give ONLY the latest statement — take min and max from that one statement, never an old minimum with a new maximum (earlier "1.3 to 1.5 Cr", later "1.8 to 2 Cr" → 18000000 to 20000000), and list only the latest areas.',
   '- areas: the localities, roads or corridors they want, as they wrote them (e.g. ["Velachery", "OMR"]). bhk: bedroom counts wanted. types: only those they named or clearly meant.',
   '- ready_by: "immediate" if they need it now, else "YYYY-MM" for a stated deadline, else null. size_sqft_min: only a stated minimum.',
   '- areas_excluded: localities they said they do NOT want ("not interested in Mogappair", "anything except OMR"), as they wrote them; [] if none. Never put an excluded place in areas.',
   '- other_requirements: if the lead is looking for MORE THAN ONE property (e.g. a flat to live in and a plot to invest in, or a home and a shop), the fields above describe the main one and each other one goes here as one short sentence with its own type, place, size and budget, e.g. "2 grounds land in Choolaimedu for a joint venture". A requirement they have replaced or dropped is not listed. [] if there is only one.',
-  '- must_have: short phrases for each specific thing they asked for — rooms, parking, floor, facing, amenities, what should be nearby (e.g. "pooja room", "covered car parking", "near a school", "lift", "east facing"). deal_breakers: short phrases for what they ruled out (e.g. "ground floor", "main road", "under construction").',
+  '- must_have: short phrases for each specific thing they asked for — rooms, parking, floor, facing, amenities, what should be nearby (e.g. "pooja room", "covered car parking", "near a school", "lift", "east facing"). deal_breakers: short phrases for what they ruled out (e.g. "ground floor", "main road", "under construction"), and each property they saw or were sent and said no to, with its code (e.g. "turned down SALC0001").',
   '',
   'Answer only with the JSON object.'
 ].join('\n');
@@ -327,6 +329,7 @@ export function normaliseWant(w, intent) {
     deal: oneOf(w.deal, ['buy', 'rent', 'lease', 'either', 'unknown'], 'unknown'),
     budget_min: num(w.budget_min),
     budget_max: num(w.budget_max),
+    budget_is_limit: w.budget_is_limit === true,
     budget_unit: oneOf(w.budget_unit, ['total', 'per_month', 'lease_amount', 'unknown'], 'unknown'),
     areas: list(w.areas, 8, 40),
     bhk: (Array.isArray(w.bhk) ? w.bhk : []).filter(n => Number.isInteger(n) && n >= 1 && n <= 8).slice(0, 4),

@@ -540,8 +540,10 @@ function fitBlock(row, { client = false } = {}) {
   const out = [];
   const b = row.budget || row.budgetDiff;
   const loc = row.location2;
-  if (b && b.text) out.push(`<p class="mt-fit ${b.within ? 'ok' : b.soft ? 'soft' : 'over'}"><i class="fa-solid fa-indian-rupee-sign" aria-hidden="true"></i> ${esc(b.text)}</p>`);
-  if (loc && loc.text && loc.level !== 'unknown') out.push(`<p class="mt-fit loc-${esc(loc.level)}"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(cutParens(loc.text))}</p>`);
+  // The chips carry budget and area themselves (with their reasons a tap away): the two lines go.
+  const hasChips = !!(globalThis.PinFit && (row.breakdown || []).length);
+  if (b && b.text && !hasChips) out.push(`<p class="mt-fit ${b.within ? 'ok' : b.soft ? 'soft' : 'over'}"><i class="fa-solid fa-indian-rupee-sign" aria-hidden="true"></i> ${esc(b.text)}</p>`);
+  if (loc && loc.text && loc.level !== 'unknown' && !hasChips) out.push(`<p class="mt-fit loc-${esc(loc.level)}"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(cutParens(loc.text))}</p>`);
   const skip = skipKeys(row);
   const keep = x => !skip.has(x.key);
   const t = [];
@@ -552,7 +554,11 @@ function fitBlock(row, { client = false } = {}) {
     : `<li class="n"><i class="fa-solid fa-xmark" aria-hidden="true"></i><span class="sr">Against: </span>${esc(shortWhy(x.why))}</li>`));
   // A client card has its own "Missing" row: the same gaps are not said twice.
   if (!client) (row.unknown || []).filter(keep).slice(0, 2).forEach(x => t.push(`<li class="u"><b aria-hidden="true">?</b><span class="sr">Not known: </span>${esc(cap(lc(x.label || 'a detail')))} not known</li>`));
-  if (t.length) out.push(`<ul class="mt-ticks">${t.join('')}</ul>`);
+  // Category by category (owner, 4 Dec 2026), the same chips as the lead page (shared-assets/match-fit.js);
+  // the old tick list stays only where there is no breakdown to draw them from.
+  const chips = globalThis.PinFit && (row.breakdown || []).length ? globalThis.PinFit.chips(row) : '';
+  if (chips) out.push(chips);
+  else if (t.length) out.push(`<ul class="mt-ticks">${t.join('')}</ul>`);
   return out.length ? `<div class="mt-fitbox">${out.join('')}</div>` : '';
 }
 const NEXT_WORDS = { 'Request this client’s details to work them': 'Request details to take this client' };
@@ -560,6 +566,7 @@ const nextLine = row => (row.next && !row.vetoed ? `<p class="mt-next"><i class=
 function breakdown(row) {
   const items = row.breakdown || [];
   if (!items.length) return '';
+  if (globalThis.PinFit) return globalThis.PinFit.table(row);
   return `<ul class="mt-bd">${items.map(b => {
     const pct = b.of ? Math.max(0, Math.min(100, Math.round(b.points / b.of * 100))) : 0;
     const state = b.veto ? 'veto' : b.unknown ? 'unknown' : pct >= 60 ? 'good' : 'low';
@@ -648,7 +655,7 @@ function clientCard(row, i) {
   if ((row.exclude || []).length) kv.push(['Not in', esc(row.exclude.join(', '))]);
   if (row.area) kv.push(['Size', esc(row.area)]);
   const missing = (row.unknown || []).map(u => u.label).filter(Boolean);
-  if (missing.length) kv.push(['Missing', esc([...new Set(missing)].slice(0, 4).join(', '))]);
+  if (missing.length && !(globalThis.PinFit && (row.breakdown || []).length)) kv.push(['Missing', esc([...new Set(missing)].slice(0, 4).join(', '))]);
   const meta = [];
   if (row.stage) meta.push(`<span class="tag">${esc(row.stage)}</span>`);
   if (row.leadSource && !hideSource(row.leadSource)) meta.push(`<span class="tag">${esc(row.leadSource)}</span>`);

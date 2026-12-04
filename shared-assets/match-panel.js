@@ -137,9 +137,25 @@
     ).join('')}</div>`;
   }
 
+  // Category by category (owner, 4 Dec 2026: "budget (%), area (%)… red, yellow, green"): the chips on
+  // every match, the full table one tap away — shared-assets/match-fit.js, the same on every screen.
+  const FIT = () => root.PinFit || null;
+  // What we do not know about the CLIENT is the same on every card: said once above the list, not 27 times.
+  let shared = null;
+  const fitChips = m => (FIT() ? FIT().chips(m, { skip: shared }) : scoreBar(m));
+  function sharedUnknowns(live) {
+    if (!FIT() || live.length < 2) return null;
+    const lists = live.map(m => FIT().categories(m));
+    const first = lists[0].filter(c => c.state === 'unknown' && c.who === 'client');
+    const keep = first.filter(c => lists.every(l => l.some(x => x.key === c.key && x.state === 'unknown')));
+    return keep.length ? keep : null;
+  }
+  const why = m => (FIT() ? FIT().table(m) : reasons(m));
+
   // `fold` (the lead page): what fits, what does not and what to ask on one line, the full reasons one
   // tap away, and the actions above them — so several matches can be compared on one screen.
   function folded(m, open) {
+    if (FIT()) return `<details class="pm-fold" data-pm-fold="${esc(keyOf(m))}"${open ? ' open' : ''}><summary>Why — category by category</summary>${why(m)}${confidence(m)}</details>`;
     const names = list => { const all = [...new Set(list.map(x => x.label))]; return all.slice(0, 3).map(esc).join(', ') + (all.length > 3 ? ` +${all.length - 3}` : ''); };
     const bits = [['Fits', 'for', m.for], ['Check', 'against', m.against], ['Ask', 'unknown', m.unknown]]
       .filter(b => b[2] && b[2].length).map(b => `<span class="pm-fb ${b[1]}"><b>${b[0]}</b> ${names(b[2])}</span>`).join('');
@@ -158,10 +174,11 @@
         <div class="pm-main">
           <div class="pm-name">${t.code ? `<span class="pm-code">${esc(t.code)}</span>` : ''}${esc(t.name)}${m.vetoed ? '' : interest(m)}</div>
           ${t.sub ? `<div class="pm-sub">${esc(t.sub)}</div>` : ''}
-          ${m.vetoed ? '' : scoreBar(m)}
+          ${FIT() ? '' : fitChips(m)}
         </div>
       </div>
-      ${fold && !m.vetoed ? actions(t.actions) + folded(m, fold.has(String(keyOf(m)))) : reasons(m) + (m.vetoed ? '' : confidence(m)) + actions(t.actions)}
+      ${FIT() ? fitChips(m) : ''}
+      ${fold && !m.vetoed ? actions(t.actions) + folded(m, fold.has(String(keyOf(m)))) : (m.vetoed && FIT() ? `<ul class="pm-why">${(m.vetoes || []).map(v => `<li class="veto"><span>${esc(v.why)}</span></li>`).join('')}</ul>` : why(m)) + (m.vetoed ? '' : confidence(m)) + actions(t.actions)}
     </div>`;
   }
 
@@ -224,6 +241,9 @@
       <button type="button" class="pm-link" data-pm-toggle="how">${state.how ? 'Hide' : 'How is this scored?'}</button>
     </div>`;
 
+    const common = sharedUnknowns(live);
+    shared = common ? new Set(common.map(c => c.key)) : null;
+    const commonLine = common ? `<p class="pf-common"><span class="pf-m" aria-hidden="true">?</span> Not known about this client: <b>${common.map(c => esc(c.label)).join(', ')}</b> — ${common.map(c => esc(c.ask)).filter(Boolean).join('; ')}</p>` : '';
     let body;
     if (!live.length && !out.length) {
       body = `<div class="pm-empty">${o.empty || 'Nothing matches yet.'}</div>`;
@@ -254,7 +274,8 @@
     }
 
     el.classList.add('pm');
-    el.innerHTML = head + (state.how ? howItScores() : '') + body;
+    el.innerHTML = head + (state.how ? howItScores() : '') + commonLine + body;
+    shared = null;
 
     // One delegated listener per container, attached once.
     if (!el.__pmWired) {

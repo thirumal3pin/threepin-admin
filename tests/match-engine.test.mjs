@@ -16,7 +16,8 @@
 //   3. THE REFERENCE CASES. The owner specified two, and they are the
 //      contract this engine is judged against:
 //        · 3BHK / Anna Nagar / ₹3 Cr shown a 3BHK / Anna Nagar / ₹3.5 Cr is a
-//          strong match in the low nineties — worth a call, not a 45% miss.
+//          strong match — worth a call, not a 45% miss. (Since 4 Dec 2026 a bare "3 Cr" is
+//          around it, 2.5–3.5 Cr, so ₹3.5 Cr is at the top of their range.)
 //        · A buyer who visited a property at that same price and called it
 //          expensive is NOT shown it, and the reason quotes them.
 //   4. Both directions agreeing, and the pathological inputs a live CRM
@@ -77,13 +78,19 @@ const budgetCases = [
 ];
 for (const [text, want] of budgetCases) {
   const b = profileOf(lead({ budget: text })).budget;
-  eq(`"${text}" → ceiling ${want}`, b && b.max, want);
+  eq(`"${text}" → the figure ${want}`, b && (b.around || b.max), want);
 }
 const ranged = profileOf(lead({ budget: '1.5 to 2 Cr' })).budget;
 eq('a range keeps its floor', ranged.min, 15000000);
 eq('a range keeps its ceiling', ranged.max, 20000000);
-check('a single figure is read as a ceiling, not a target', profileOf(lead({ budget: '3 Cr' })).budget.firm === true);
-check('"around" marks the budget flexible', profileOf(lead({ budget: 'around 2.5 cr' })).budget.flexible === true);
+// Owner, 4 Dec 2026: a bare purchase figure is "around" it (2.5–3.5 Cr for 3 Cr); "up to" is a limit.
+const b3 = profileOf(lead({ budget: '3 Cr' })).budget;
+check('a single figure is around it: 3 Cr → 2.5–3.5 Cr', b3.min === 25000000 && b3.max === 35000000 && !b3.ceiling, J(b3));
+check('"around" reads the same', profileOf(lead({ budget: 'around 2.5 cr' })).budget.around === 25000000);
+for (const t of ['upto 2 cr', 'under 2 Cr', 'max 2 Cr', 'within 2 Cr', '2 cr kulla', 'below 2 cr']) {
+  const b = profileOf(lead({ budget: t })).budget;
+  check(`"${t}" is a limit: 2 Cr and below`, b && b.ceiling === true && b.max === 20000000, J(b));
+}
 check('a phone number is not a budget',
   profileOf(lead({ budget: '', propertyInterest: 'call 9876543210' })).budget === null);
 
@@ -194,14 +201,21 @@ section('Reference case 1 — 17% over budget, everything else right');
 const keen = lead({ id: 'L1', name: 'Customer 1', propertyInterest: '3 BHK in Anna Nagar', budget: '3 Cr' });
 const s1 = M.score(profileOf(keen, { inventory: REF_INV }), M.propertyProfile(ANNA_35), { area: M.areaModelFor(REF_INV) });
 eq('not vetoed', s1.vetoed, false);
-between('scores in the low nineties, as the owner specified', s1.pct, 88, 96);
+between('scores as a strong match', s1.pct, 88, 100);
 eq('and reads as a strong match', M.band(s1.pct, false).key, 'strong');
 check('the locality is full credit', s1.breakdown.find(b => b.key === 'locality').s === 1);
 check('the configuration is full credit', s1.breakdown.find(b => b.key === 'bhk').s === 1);
-// The budget must lose SOME credit — it is over — but not most of it.
+// ₹3.5 Cr is the top of "around ₹3 Cr" (2.5–3.5 Cr): inside it.
 const bud = s1.breakdown.find(b => b.key === 'budget');
-between('the budget keeps most of its credit at 17% over', bud.s, 0.7, 0.85);
-check('and the reason says how far over', /17% over/.test(bud.why), bud.why);
+check('₹3.5 Cr is inside "around ₹3 Cr"', bud.s === 1 && !bud.over, J(bud));
+// The stretch curve itself, over the top of a budget: a 3 Cr limit-free maximum (an AI read from
+// before 4 Dec 2026), ₹3.5 Cr = 17% over → most of the credit kept.
+const oldRead = lead({ id: 'L1b', propertyInterest: '3 BHK in Anna Nagar', ai: { intent: 'buy', at: 1, want: { deal: 'buy', budget_min: null, budget_max: 30000000, budget_unit: 'total', areas: [], bhk: [], types: [] } } });
+const bud17 = M.score(profileOf(oldRead, { inventory: REF_INV }), M.propertyProfile(ANNA_35), { area: M.areaModelFor(REF_INV) }).breakdown.find(b => b.key === 'budget');
+between('the budget keeps most of its credit at 17% over', bud17.s, 0.7, 0.85);
+check('and the reason says how far over', /17% over/.test(bud17.why), bud17.why);
+const lim = M.score(profileOf(lead({ id: 'L1c', propertyInterest: '3 BHK in Anna Nagar', budget: 'up to 3 Cr' }), { inventory: REF_INV }), M.propertyProfile(ANNA_35), { area: M.areaModelFor(REF_INV) });
+check('"up to 3 Cr" rules out ₹3.5 Cr (17% over their limit)', lim.vetoed && /limit/.test(lim.vetoes.map(v => v.why).join()), J(lim.vetoes));
 check('no more than five reasons are offered', s1.for.length <= 5, s1.for.length);
 check('every reason carries its points', s1.for.every(f => typeof f.points === 'number' && f.of > 0));
 
@@ -483,7 +497,8 @@ section('Budget — nearing it beats far under it');
     M.propertyProfile(prop({ id: 'B' + price, location: 'Anna Nagar', config: '3BHK', startingPrice: price })), {}).breakdown.find(b => b.key === 'budget').s;
   check('₹2.8 Cr (nearing ₹3 Cr) scores full', at('₹2.8 Cr') === 1, at('₹2.8 Cr'));
   check('₹1.2 Cr (far under) scores well below it', at('₹1.2 Cr') < 0.7, at('₹1.2 Cr'));
-  check('₹3.5 Cr (17% over) stays the owner’s 0.78', at('₹3.5 Cr') === 0.78, at('₹3.5 Cr'));
+  check('₹3.5 Cr, the top of "around ₹3 Cr", scores full', at('₹3.5 Cr') === 1, at('₹3.5 Cr'));
+  check('₹4 Cr (14% over the top of it) keeps the owner’s 0.78', at('₹4 Cr') === 0.78, at('₹4 Cr'));
   check('a range overlapping the budget counts as inside it', at('₹1.21 Cr - ₹3.56 Cr') === 1, at('₹1.21 Cr - ₹3.56 Cr'));
 }
 
@@ -564,7 +579,7 @@ section('Review fixes — rent money, the bot’s own question, false deadlines,
   const b1 = profileOf(lead({ propertyInterest: 'Porur 2BHK', budget: '35000 monthly rent', ai: { intent: 'rent' } })).budget;
   check('a bare "35000 monthly rent" is read as the rent', b1 && b1.mode === 'monthly' && b1.max === 35000, J(b1));
   const b2 = profileOf(lead({ propertyInterest: 'Velachery 2BHK', budget: 'Budget 80L, EMI 50k per month' })).budget;
-  check('"Budget 80L, EMI 50k per month" is a buyer with ₹80 L', b2 && b2.mode === 'sale' && b2.max === 8000000, J(b2));
+  check('"Budget 80L, EMI 50k per month" is a buyer with ₹80 L', b2 && b2.mode === 'sale' && (b2.around || b2.max) === 8000000, J(b2));
   eq('a sale property quoting its rental income stays for sale', M.propertyProfile(prop({ id: 'PL', location: 'Adyar', startingPrice: '₹2.5 Cr, pre-leased, rent 1.5L/month' })).deal, 'sale');
   const dep = M.propertyProfile(prop({ id: 'DEP', name: '3BHK flat, Adyar', location: 'Adyar', startingPrice: 'Rent ₹60,000/month, deposit 6 lakhs' }));
   check('a rental quoting its deposit stays a rental, priced by the month', dep.deal === 'rent' && dep.priceMode === 'monthly' && dep.priceLo === 60000, J([dep.deal, dep.priceMode, dep.priceLo]));
@@ -583,7 +598,7 @@ section('Review fixes — rent money, the bot’s own question, false deadlines,
   const ADV = M.propertyProfile(prop({ id: 'ADV', location: 'Adyar', startingPrice: 'Rs 35,000 + 3L advance' }));
   check('"Rs 35,000 + 3L advance" is a rental at ₹35,000 a month', ADV.deal === 'rent' && ADV.priceLo === 35000, J([ADV.deal, ADV.priceLo]));
   const cur = profileOf(lead({ propertyInterest: 'Adyar 2BHK', budget: 'Budget 80L, rent currently 20k' }));
-  check('"Budget 80L, rent currently 20k" is a buyer at ₹80 L', cur.budget && cur.budget.mode === 'sale' && cur.budget.max === 8000000 && cur.deal.values.join() === 'sale', J([cur.budget, cur.deal]));
+  check('"Budget 80L, rent currently 20k" is a buyer at ₹80 L', cur.budget && cur.budget.mode === 'sale' && (cur.budget.around || cur.budget.max) === 8000000 && cur.deal.values.join() === 'sale', J([cur.budget, cur.deal]));
   check('"need by Dec \u201926" is a deadline', (M.readPossession([{ text: 'need by Dec \u201926', src: 'Requirement', at: NOW }], NOW) || {}).want === 'by');
 }
 
@@ -683,13 +698,13 @@ section('Requirement changed — the latest wins');
   eq('a follow-up tap does not make the old fields new again', J(touched.bhk && touched.bhk.values), '[3]');
   // The other way round: the field edited AFTER the note wins.
   const edited = profileOf(lead({ ...base, budget: '3 Cr', fieldAt: { budget: NOW - 600000 }, lastNote: brief }));
-  check('a Budget edited after the note wins (3 Cr)', edited.budget && edited.budget.max === 30000000, J(edited.budget));
+  check('a Budget edited after the note wins (3 Cr)', edited.budget && (edited.budget.around || edited.budget.max) === 30000000, J(edited.budget));
   // A field edited after the AI read beats the AI read; an AI read of a newer chat beats an old field.
   const want = { deal: 'buy', budget_min: 13000000, budget_max: 20000000, budget_unit: 'total', bhk: [3], types: ['apartment'], areas: ['T Nagar'] };
   const aiNewer = profileOf(lead({ ...base, ai: { at: today, want } }));
   check('the AI’s read of a newer chat beats July’s Budget field', aiNewer.budget && aiNewer.budget.max === 20000000, J(aiNewer.budget));
   const fieldNewer = profileOf(lead({ ...base, budget: '2.5 Cr', fieldAt: { budget: today + 3600000 }, ai: { at: today, want } }));
-  check('…and a Budget edited after the AI read beats the AI', fieldNewer.budget && fieldNewer.budget.max === 25000000, J(fieldNewer.budget));
+  check('…and a Budget edited after the AI read beats the AI', fieldNewer.budget && (fieldNewer.budget.around || fieldNewer.budget.max) === 25000000, J(fieldNewer.budget));
   // A visit record is not a new brief.
   const visit = profileOf(lead({ ...base, lastNote: { text: 'Showed her the 3 BHK in Adyar at 1.9 Cr, liked the balcony', createdAt: today } }));
   eq('a visit note ("showed her the 3 BHK in Adyar") does not replace the requirement', J(visit.bhk && visit.bhk.values), '[5]');

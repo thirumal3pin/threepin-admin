@@ -1,0 +1,85 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   MATCH FIT — a match, category by category (shared-assets/match-fit.js)
+
+   Green fits, yellow partly, red is a gap or rules it out, grey is not known
+   yet. The colours come from the page's own tokens (so dark mode follows),
+   and every chip and row also has ✓ / ~ / ✕ / ? — colour is never the only
+   signal.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:where(.pf-chips, .pf-table) {
+  --pf-good: var(--pm-good, var(--green, #15803d));
+  --pf-part: var(--pm-warn, var(--amber, #b45309));
+  --pf-bad: var(--pm-bad, var(--red, #b91c1c));
+  --pf-unk: var(--pm-ink-3, var(--ink3, #655e59));
+  --pf-ink: var(--pm-ink, var(--ink, #1c1917));
+  --pf-ink-3: var(--pm-ink-3, var(--ink3, #655e59));
+  --pf-sunk: var(--pm-sunk, var(--bg2, #efede8));
+}
+
+/* ── chips ── */
+.pf-chips {
+  list-style: none; margin: 8px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 5px;
+}
+.pf-chips > li { display: flex; }
+/* Flatter than the action buttons (square-ish corners, no shadow) so it reads as a tag, while a tap
+   still opens the reasons. */
+.pf-chip {
+  --c: var(--pf-unk);
+  display: inline-flex; align-items: baseline; gap: 4px;
+  padding: 2px 7px; border-radius: 6px; min-block-size: 24px;
+  font: inherit; font-size: 12px; line-height: 1.45; white-space: nowrap; cursor: pointer; text-align: start;
+  color: var(--pf-ink);
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 38%, transparent);
+}
+.pf-chip[data-s="good"] { --c: var(--pf-good); }
+.pf-chip[data-s="part"] { --c: var(--pf-part); }
+.pf-chip[data-s="gap"], .pf-chip[data-s="out"] { --c: var(--pf-bad); }
+.pf-chip[data-s="out"] { background: color-mix(in srgb, var(--c) 20%, transparent); }
+.pf-chip[data-s="unknown"] { border-style: dashed; }
+.pf-chip .pf-m { font-weight: 800; color: var(--c); }
+.pf-chip .pf-p { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c); }
+.pf-chip[data-s="unknown"] .pf-p { font-weight: 500; }
+.pf-chip.pf-more { --c: var(--pf-unk); border-style: dashed; color: var(--pf-ink-3); }
+.pf-chip:hover { background: color-mix(in srgb, var(--c) 20%, transparent); }
+.pf-chip:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+@media (pointer: coarse) { .pf-chip { min-block-size: 30px; align-items: center; } }
+
+.pf-common {
+  margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px;
+  border: 1px dashed color-mix(in srgb, var(--pm-ink-3, #655e59) 45%, transparent);
+  color: var(--pm-ink-2, var(--ink2, #44403c));
+}
+.pf-common .pf-m { font-weight: 800; margin-inline-end: 4px; }
+.pf-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* ── table ── */
+.pf-table { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 9px; }
+.pf-row { --c: var(--pf-unk); }
+.pf-row[data-s="good"] { --c: var(--pf-good); }
+.pf-row[data-s="part"] { --c: var(--pf-part); }
+.pf-row[data-s="gap"], .pf-row[data-s="out"] { --c: var(--pf-bad); }
+.pf-h { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.pf-h .pf-m { font-weight: 800; color: var(--c); inline-size: 1ch; text-align: center; }
+.pf-h .pf-l { font-weight: 600; }
+.pf-h .pf-st { font-size: 11.5px; color: var(--c); font-weight: 600; }
+.pf-h .pf-p { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--c); }
+.pf-bar { block-size: 6px; border-radius: 6px; background: var(--pf-sunk); overflow: clip; margin: 3px 0 2px; }
+.pf-bar i { display: block; block-size: 100%; border-radius: 6px; background: var(--c); }
+.pf-row[data-s="unknown"] .pf-bar { background: repeating-linear-gradient(90deg, var(--pf-sunk) 0 6px, transparent 6px 9px); }
+@keyframes pf-hit { from { background: color-mix(in srgb, var(--c) 22%, transparent); } to { background: transparent; } }
+.pf-row.pf-hit { animation: pf-hit 1.6s ease-out; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .pf-row.pf-hit { animation-duration: .01s; outline: 2px solid var(--c); } }
+.pf-why { margin: 0; font-size: 12.5px; color: var(--pf-ink-3); overflow-wrap: anywhere; }
+.pf-why q { font-style: italic; }
+.pf-ask { color: var(--pf-ink); font-weight: 600; }
+
+@media (forced-colors: active) {
+  .pf-chip, .pf-bar { border: 1px solid CanvasText; }
+  .pf-bar i { background: CanvasText; }
+}

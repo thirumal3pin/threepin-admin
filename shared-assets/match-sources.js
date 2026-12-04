@@ -537,11 +537,12 @@
     const b = r.budget;
     const fm = n => P.fmtMoney(n);
     // The figure said is the property's price (a range, for a project with several units).
-    const ranged = b && !b.firm && !b.minOnly && b.max > b.min * 1.02;
+    // A bare figure is read as "around" it for a buyer (2.5–3.5 Cr); for a property it is the price.
+    const ranged = b && !b.around && !b.firm && !b.minOnly && b.max > b.min * 1.02;
     const priceText = !b ? '' : b.mode === 'psf' ? `₹${Math.round(b.max)} per sqft`
       : b.mode === 'lumpsum' ? `${fm(b.max)} lease amount`
         : b.mode === 'monthly' ? `Rent ${Math.round(b.max)} per month`
-          : ranged ? `${fm(b.min)} - ${fm(b.max)}` : fm(b.minOnly ? b.min : b.max);
+          : ranged ? `${fm(b.min)} - ${fm(b.max)}` : fm(b.around || (b.minOnly ? b.min : b.max));
     const floor = (s.match(/\b(\d{1,2})\s*(?:st|nd|rd|th)?\s*floor\b/) || [])[1] || (/\bground\s*floor\b/.test(s) ? '0' : '');
     const parking = /\b(?:covered|stilt|basement|closed|reserved)\s*(?:car\s*)?park/.test(s) ? 'Covered' : /\bopen\s*(?:car\s*)?park/.test(s) ? 'Open' : '';
     const ready = r.possession && r.possession.want === 'ready';
