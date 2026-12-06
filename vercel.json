@@ -11,6 +11,7 @@
   ],
   "rewrites": [
     { "source": "/3pinfinance", "destination": "/3pinfinance.html" },
+    { "source": "/p/:code", "destination": "/api/public-config?op=home&id=:code" },
     { "source": "/api/generate-lead-summary", "destination": "/api/lead-summary?op=generate" },
     { "source": "/api/backfill-lead-summaries", "destination": "/api/lead-summary?op=backfill" },
     { "source": "/api/easy", "destination": "/api/bot-test-message?op=easy" },

@@ -12,7 +12,10 @@ import { track, nameFor } from './_usage.js';
 // protected by an HTTP-referrer restriction in the Google Cloud console, not
 // by hiding it, so restrict it to admin.threepin.in/* before deploying. An
 // unrestricted key in a public page is somebody else's map bill.
-async function GET_raw() {
+async function GET_raw(request) {
+  // Property landing pages (/p/<CODE> → ?op=home&id=<CODE>) ride on this public endpoint for the
+  // same reason the Maps key does: api/ is at the 12-function ceiling. See api/_homes.js.
+  if (request && new URL(request.url).searchParams.get('op') === 'home') return (await import('./_homes.js')).homePage(request);
   return new Response(JSON.stringify({
     metaAppId: process.env.META_APP_ID || '',
     metaEmbeddedSignupConfigId: process.env.META_EMBEDDED_SIGNUP_CONFIG_ID || '',
