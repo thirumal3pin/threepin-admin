@@ -2,7 +2,7 @@
 // wording, and the page renderer's privacy and WhatsApp rules. No network.
 import assert from 'node:assert/strict';
 import { parsePrice, toListing, safeAddress, splitList, scrub, area, inr, similar } from '../homes-assets/model.js';
-import { renderPage } from '../api/_homes.js';
+import { renderPage, orderPhotos, roomRank } from '../api/_homes.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; };
@@ -164,6 +164,30 @@ t('page: price on request asks on WhatsApp', () => {
   const html = renderPage(toListing({ ...ROW, price: 'DM us to know price details' }), { photos: [], plans: [], pdf: '' }, [], {}, { origin: 'https://x' });
   assert.match(html, /Ask for the price on WhatsApp/);
   assert.ok(!html.includes('data-fx'));
+});
+
+t('photos: exterior, then hall, then dining come first (owner, 7 Dec)', () => {
+  const F = names => names.map((name, i) => ({ id: 'f' + i, name }));
+  const nm = r => r.photos.map(e => e.name);
+  // KOTI0001's real folder, as Drive lists it.
+  const koti = orderPhotos(F(['courtyard.png', 'Dining.png', 'FLOOR_PLAN First Level.png', 'FLOOR_PLAN Ground Level.png', 'Front view.png', 'kitchen.png', 'l.png', 'Master bed.png', 'Open Living.png']));
+  assert.deepEqual(nm(koti).slice(0, 3), ['Front view.png', 'Open Living.png', 'Dining.png']);
+  assert.deepEqual(nm(koti).slice(3), ['courtyard.png', 'kitchen.png', 'l.png', 'Master bed.png'], 'the rest keep folder order');
+  assert.equal(koti.plans.length, 2, 'floor plans stay apart');
+  assert.equal(koti.chosen, true, 'a named exterior is a real cover');
+  const numbered = orderPhotos(F(['01-Front-elevation.jpg', '02-Car-parking.jpg', '03-Main-entrance.jpg', '04-Hall.jpg', '05-Bedroom-1.jpg', '10-Kitchen.jpg', '12-Terrace.jpg', '13_Dining_Area.jpg']));
+  assert.deepEqual(nm(numbered).slice(0, 4), ['01-Front-elevation.jpg', '03-Main-entrance.jpg', '04-Hall.jpg', '13_Dining_Area.jpg']);
+  // The sheet's Cover_Photo still wins, counted in the folder's own order.
+  assert.equal(orderPhotos(F(['a.jpg', 'Dining.jpg', 'Hall.jpg']), '1').photos[0].name, 'a.jpg');
+  assert.equal(orderPhotos(F(['Bedroom.jpg', 'Hall.jpg', 'cover.jpg']), '').photos[0].name, 'cover.jpg');
+  // Camera names say nothing: folder order, a page of text never first, and not "chosen".
+  const cam = orderPhotos(F(['IMG_2322.HEIC', 'IMG_2323.HEIC']));
+  assert.deepEqual(nm(cam), ['IMG_2322.HEIC', 'IMG_2323.HEIC']);
+  assert.equal(cam.chosen, false);
+  assert.equal(orderPhotos(F(['Page_03 price details.jpg', 'IMG_1.jpg'])).photos[0].name, 'IMG_1.jpg');
+  // Not rooms: a hallway, a drawing, an elevation drawing.
+  for (const n of ['Hallway.jpg', 'Elevation drawing.jpg', 'Bedroom 2.jpg', 'drawing plan.jpg']) assert.equal(roomRank(n), 3, n);
+  for (const [n, r] of [['Exterior.jpg', 0], ['FACADE.png', 0], ['Living room.jpg', 1], ['Drawing room.jpg', 1], ['dining-hall.jpg', 1]]) assert.equal(roomRank(n), r, n);
 });
 
 console.log(`homes: ${n} groups ok`);

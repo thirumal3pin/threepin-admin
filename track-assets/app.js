@@ -2165,6 +2165,7 @@ function openDetail(id, mode) {
       <summary class="tk-sec-hdr"><span>Who is already waiting for this</span><span class="tk-fold-act">Show</span></summary>
       <div class="tk-hint" style="margin:6px 0 9px">Scored against every buyer in the CRM — before the shoot, not after.
         A property three people are waiting for is worth photographing today.</div>
+      <section id="dpBoardPitch" aria-label="Pitch to matching clients"></section>
       <div id="dpBuyersList"></div>
     </details>
 
@@ -2404,6 +2405,7 @@ function openWaitingBuyers(id) {
   const el = document.getElementById('dpBuyersList');
   if (!x || !el || el.dataset.done === id) return;
   el.dataset.done = id;
+  renderBoardPitch(x);
   renderWaitingBuyers(x, x.leadId ? leadById(x.leadId) : null);
 }
 window.openWaitingBuyers = openWaitingBuyers;
@@ -2436,6 +2438,7 @@ function renderWaitingBuyers(x, lead) {
       limit: 30
     });
     const live = matches.filter(m => !m.vetoed).length;
+    if (window.PinPitch) window.PinPitch.audience(document.getElementById('dpBoardPitch'), matches);
     window.PinMatchPanel.render(el, matches, {
       fold: true,
       title: live === 0 ? 'Nobody is waiting for this yet'
@@ -2448,9 +2451,11 @@ function renderWaitingBuyers(x, lead) {
         sub: [m.lead.propertyInterest, m.lead.budget ? 'budget ' + m.lead.budget : ''].filter(Boolean).join(' · '),
         actions: [
           { id: 'crm', key: m.lead.id, label: 'Open in CRM →', href: crmLeadHref(m.lead.id, x.id), primary: true },
-          m.lead.phone && !(window.PinContact && window.PinContact.contactBlock && window.PinContact.contactBlock(m.lead, 'calls')) ? { id: 'call', key: m.lead.id, label: 'Call', href: 'tel:' + telOf(m.lead.phone) } : null
+          m.lead.phone && !(window.PinContact && window.PinContact.contactBlock && window.PinContact.contactBlock(m.lead, 'calls')) ? { id: 'call', key: m.lead.id, label: 'Call', href: 'tel:' + telOf(m.lead.phone) } : null,
+          m.lead.phone && window.PinPitch ? { id: 'wa', key: m.lead.id, label: 'WhatsApp the pitch' } : null
         ].filter(Boolean)
-      })
+      }),
+      onAction: (act, key, m) => { if (act === 'wa') window.PinPitch.whatsapp(document.getElementById('dpBoardPitch'), (m && m.lead) || leads.find(l => l.id === key), m && m.pct); }
     });
     // Every buyer with filters, the full reasons, and the agent-safe view: the Match page.
     el.insertAdjacentHTML('beforeend', `<div class="pm-acts"><a class="pm-btn" href="match.html?listing=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">Open in Match →</a></div>`);
@@ -2459,6 +2464,27 @@ function renderWaitingBuyers(x, lead) {
     console.error('Buyer matching failed:', e);
     if (currentDetailId === x.id) el.innerHTML = '<div class="tk-hint">Could not score the buyers just now — close and reopen the listing to try again.</div>';
   });
+}
+
+// The message for the buyers above (shared-assets/pitch-panel.js). A card already in the inventory is
+// pitched from its Inventory record, with its /p/<CODE> page link; a card not there yet is pitched
+// from the card alone — never its title or address, which can carry the owner's name or door number.
+function renderBoardPitch(x) {
+  const el = document.getElementById('dpBoardPitch');
+  if (!el || !window.PinPitch) return;
+  const code = String(x.propertyCode || '').trim().toUpperCase();
+  const token = window.trackAuth && window.trackAuth.getIdToken ? () => window.trackAuth.getIdToken() : null;
+  const fromCard = () => window.PinPitch.render(el, { token, row: {
+    key: x.id, location: x.location || '', config: x.config || '', price: x.askingPrice || '',
+    compound: x.propertyType || '', builtUp: x.sqft ? String(x.sqft) : '',
+    availability: x.deal === 'rent' ? 'For rent' : ''
+  } });
+  if (!code) { fromCard(); return; }
+  loadInventory().then(inv => {
+    if (currentDetailId !== x.id) return;
+    const p = (inv || []).find(q => String(q.propertyCode || '').trim().toUpperCase() === code);
+    if (p) window.PinPitch.render(el, { property: p, canSave: true, token }); else fromCard();
+  }).catch(fromCard);
 }
 
 // Reuses loadInventory() further down this file — the same TTL-cached read

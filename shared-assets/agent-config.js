@@ -58,7 +58,7 @@ const PROPERTY_FIELDS = [
   { id: 'possession', label: 'Construction stage and possession', fields: ['status', 'constructionStage', 'possession', 'possessionDate', 'propertyAge', 'readyToMove', 'newOrResale', 'approval'] },
   { id: 'builder', label: 'Builder', fields: ['builder'] },
   { id: 'highlights', label: 'Highlights and amenities', fields: ['highlights', 'amenities'] },
-  { id: 'media', label: 'Photos, brochure and WhatsApp share message', fields: ['photosLink', 'brochureLink', 'detailsText'] },
+  { id: 'media', label: 'Photos, brochure and WhatsApp share message', fields: ['photosLink', 'brochureLink', 'detailsText', 'pitch'] },
   { id: 'notes', label: 'Property notes and history', fields: ['sheetNotes'], sub: ['notes'], risk: 'may mention the owner or the address (phone numbers are hidden)' },
   { id: 'internal', label: 'Office-only notes', sub: ['internalNotes'], risk: 'may hold the owner’s lowest price' },
   { id: 'sheet', label: 'Extra columns from the property sheet', fields: ['sheetExtras'], risk: 'may contain anything' },

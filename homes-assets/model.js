@@ -134,7 +134,7 @@ function priceNotes(s, deal) {
   const n = [];
   if (/slightly\s+negotiable/i.test(s)) n.push('Slightly negotiable');
   else if (/negotiable/i.test(s)) n.push('Negotiable');
-  if (/all[\s-]*inclusive/i.test(s)) n.push('All inclusive');
+  if (/(?<!not\s+)all[\s-]*inclusive/i.test(s)) n.push('All inclusive');   // never "Not All Inclusive"
   else if (/(registration|regn)\.?\s*(included|incl)|incl\.?\s*(of\s*)?(regn|registration)|including\s+registration|includes\s+registration/i.test(s)) n.push('Registration included');
   else if (/\+\s*(regn|registration)|(registration|regn)\.?\s*(extra|excluded|separately|additional)|excludes?\s+registration|registration\s+excluded/i.test(s)) n.push('+ Registration');
   if (/\+\s*gst|gst\s*(\d+%\s*)?extra|exclusive of gst|excl\.?\s*gst/i.test(s)) n.push('+ GST');

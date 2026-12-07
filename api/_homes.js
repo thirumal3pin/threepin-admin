@@ -7,7 +7,7 @@
 // api/public-config.js (+ the /p/:code rewrite in vercel.json). HOMES_OFF=1 in Vercel turns every
 // page into a redirect to www.threepin.in.
 //
-// Cost: no Firestore at all. The sheet is read with the service account the inventory sync
+// Cost: no Firestore at all. The sheet (and its "Photo rooms" tab — api/_photo-rooms.js) is read with the service account the inventory sync
 // already uses (one Sheets call, kept 5 minutes per server instance), photos are listed from the
 // property's link-shared Drive folder (Drive's public folder view, kept 30 minutes) and served by
 // Google's image CDN (lh3) in the size each screen needs. Pages are cached at Vercel's edge.
@@ -16,6 +16,8 @@
 // shared link shows its photo, title and price in WhatsApp / Facebook previews.
 
 import { getSheetsToken, readInventoryRows } from './_inventory-shared.js';
+import { waitUntil } from '@vercel/functions';
+import { readRooms, labelOnce } from './_photo-rooms.js';
 import { rowObject, toListing, similar, inr, grouped } from '../homes-assets/model.js';
 
 // ── Site settings. Empty values are simply not shown (`?placeholders=1` marks where they go). ──
@@ -40,26 +42,29 @@ export const SITE = {
 };
 
 const SHEET_TTL = 5 * 60e3, FOLDER_TTL = 30 * 60e3, RATES_TTL = 12 * 3600e3;
-const cache = { rows: null, rowsAt: 0, folders: new Map(), rates: null, ratesAt: 0 };
+const cache = { rows: null, rowsAt: 0, rooms: new Map(), folders: new Map(), rates: null, ratesAt: 0 };
 
 // ── data ──────────────────────────────────────────────────────────────────────
 let rowsLoader = null;   // the dev server swaps this for a fixture
-export function setRowsLoader(fn) { rowsLoader = fn; cache.rows = null; }
+let roomsLoader = null;  // …and this, for the photo labels (fileId → room)
+export function setRowsLoader(fn, rooms = null) { rowsLoader = fn; roomsLoader = rooms; cache.rows = null; cache.folders.clear(); }
 
 async function loadRows() {
   if (cache.rows && Date.now() - cache.rowsAt < SHEET_TTL) return cache.rows;
   let rows;
-  if (rowsLoader) rows = await rowsLoader();
+  if (rowsLoader) { rows = await rowsLoader(); cache.rooms = roomsLoader ? await roomsLoader() : new Map(); }
   else {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
     if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON not configured');
-    rows = await readInventoryRows(await getSheetsToken(JSON.parse(raw)));
+    const token = await getSheetsToken(JSON.parse(raw));
+    // The photo labels come with the rows; without them the page still works, sorted by file name.
+    [rows, cache.rooms] = await Promise.all([readInventoryRows(token), readRooms(token).catch(() => cache.rooms)]);
   }
   cache.rows = rows; cache.rowsAt = Date.now();
   return rows;
 }
 
-async function listings() {
+export async function listings() {
   const rows = await loadRows();
   const headers = rows[0] || [];
   return rows.slice(1).map(r => toListing(rowObject(headers, r))).filter(l => l.code);
@@ -70,6 +75,56 @@ const base = n => n.replace(/\.[a-z0-9]{2,5}$/i, '');
 const naturally = (a, b) => base(a.name).localeCompare(base(b.name), 'en', { numeric: true, sensitivity: 'base' });
 // Shots that are usually pages of text or drawings, never a good first photo.
 const NOT_COVER = /detail|info|price|cost|brochure|spec|amenit|plan|layout|page|screenshot|whatsapp image|map|location|elevation drawing|document|table/i;
+
+// Owner, 7 Dec 2026: the exterior, the hall and the dining room are the first photos — for every
+// property, new ones too. A photo named for its room ("Front view", "04-Hall", "Open Living") is
+// placed by its name; one named IMG_2322 or "WhatsApp Image …" by what the AI saw in it (the sheet's
+// "Photo rooms" tab, filled once per property by api/_photo-rooms.js; the team can correct it there).
+// Anything else keeps its folder order after them; brochure text pages go last.
+const ROOMS = [
+  /\b(exterior|elevation|front( view| side)?|fa[cç]ade|outside|outer|building|aerial|drone|gate|entrance|frontage)\b/,
+  /\b(hall|living|lounge|drawing room|family room)\b/,
+  /\b(dining)\b/
+];
+export function roomRank(name) {
+  const n = base(String(name || '')).toLowerCase().replace(/[_\-.]+/g, ' ');
+  if (/drawing (plan|sheet)|elevation drawing/.test(n)) return ROOMS.length;
+  const i = ROOMS.findIndex(re => re.test(n));
+  return i < 0 ? ROOMS.length : i;
+}
+
+// Photos in the order the page shows them, floor plans apart. The first is, in order: the one the
+// sheet's Cover_Photo column names (its number in the folder, 1 = first, or part of its file name), a
+// file named "cover" or "hero", a named exterior / hall / dining shot, else the first that isn't a page
+// of text. `chosen`: someone named it, so similar-listing cards may show it (a guess can be a bathroom).
+const LAST = 9;
+// A name that says some other room ("Bedroom 2", "kitchen") is believed over the AI too.
+const OTHER_ROOM = /bed ?room|master|kitchen|bath|toilet|wash|balcony|terrace|pooja|puja|store|utility|parking|lift|gym|pool|garden|study/;
+const named = e => roomRank(e.name) < ROOMS.length || OTHER_ROOM.test(base(e.name).toLowerCase().replace(/[_\-.]+/g, ' '));
+function rankOf(e, rooms) {
+  const byName = roomRank(e.name);
+  if (byName < ROOMS.length) return byName;
+  if (OTHER_ROOM.test(base(e.name).toLowerCase().replace(/[_\-.]+/g, ' '))) return ROOMS.length;
+  const r = rooms.get(e.id);
+  return r === 'exterior' ? 0 : r === 'hall' ? 1 : r === 'dining' ? 2 : r === 'document' ? LAST : ROOMS.length;
+}
+export function orderPhotos(images, hint = '', rooms = new Map()) {
+  const named = [...images].sort(naturally);
+  // When a folder has both raw and "Edited" shots, show only the edited ones.
+  const edited = named.filter(e => /edit/i.test(e.name));
+  const pool = edited.length >= 3 ? edited : named;
+  const plans = pool.filter(e => rooms.get(e.id) === 'floor_plan' || /floor[\s_-]*plan|layout|site[\s_-]*plan|(^|[\s_-])plan([\s_.-]|$)/i.test(e.name));   // "FLOOR_PLAN Ground Level" too
+  // The cover hint counts photos in plain name order, as the folder shows them.
+  const plain = pool.filter(e => !plans.includes(e));
+  const h = String(hint || '').trim().toLowerCase();
+  let pick = /^\d{1,3}$/.test(h) ? plain[Number(h) - 1] : h ? plain.find(e => e.name.toLowerCase().includes(h)) : null;
+  if (!pick) pick = plain.find(e => /cover|hero/i.test(e.name));
+  let photos = plain.map((e, i) => ({ e, i, r: rankOf(e, rooms) })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.e);
+  const chosen = !!pick || (photos.length > 0 && rankOf(photos[0], rooms) < ROOMS.length);
+  if (!pick && !chosen) pick = photos.find(e => !NOT_COVER.test(e.name) && rankOf(e, rooms) !== LAST);
+  if (pick) photos = [pick, ...photos.filter(e => e !== pick)];
+  return { photos, plans, chosen };
+}
 
 // Drive's public folder view lists a link-shared folder without signing in. Entries carry the
 // file id, its name and a type word (folders link to /drive/folders/).
@@ -89,39 +144,31 @@ async function fetchFolder(id) {
   return out;
 }
 
-// Photos (cover first, floor plans apart), plus a brochure PDF if the folder holds one.
-// The first photo is, in order: the one the sheet's optional Cover_Photo column names (its number in
-// the folder, 1 = first, or part of its file name), a file named "cover" or "hero", else the first
-// that isn't a page of text. `chosen` says whether someone picked it (similar-listing cards show a
-// photo only then; a guessed one can be a bathroom).
+// A folder's files; with no photos at the top, one level down, preferring an "edited / final / web" folder.
+export async function folderEntries(id) {
+  try {
+    let entries = await fetchFolder(id);
+    if (!entries.some(e => e.image)) {
+      const subs = entries.filter(e => e.folder).sort((a, b) => (/edit|final|web|select|best/i.test(b.name) ? 1 : 0) - (/edit|final|web|select|best/i.test(a.name) ? 1 : 0));
+      for (const s of subs.slice(0, 3)) { const inner = await fetchFolder(s.id); if (inner.some(e => e.image)) { entries = entries.concat(inner); break; } }
+    }
+    return entries;
+  } catch { return []; }
+}
+
+// Photos (in orderPhotos' order, floor plans apart), plus a brochure PDF if the folder holds one.
 export async function folderMedia(id, hint = '') {
   if (!id) return { photos: [], plans: [], pdf: '', chosen: false };
   const key = `${id}|${hint}`;
   const hit = cache.folders.get(key);
   if (hit && Date.now() - hit.at < FOLDER_TTL) return hit.v;
-  let entries = [];
-  try {
-    entries = await fetchFolder(id);
-    // No photos at the top? Look one level down, preferring an "edited / final / web" folder.
-    if (!entries.some(e => e.image)) {
-      const subs = entries.filter(e => e.folder).sort((a, b) => (/edit|final|web|select|best/i.test(b.name) ? 1 : 0) - (/edit|final|web|select|best/i.test(a.name) ? 1 : 0));
-      for (const s of subs.slice(0, 3)) { const inner = await fetchFolder(s.id); if (inner.some(e => e.image)) { entries = entries.concat(inner); break; } }
-    }
-  } catch { entries = []; }
-  const images = entries.filter(e => e.image).sort(naturally);
-  // When a folder has both raw and "Edited" shots, show only the edited ones.
-  const edited = images.filter(e => /edit/i.test(e.name));
-  const pool = edited.length >= 3 ? edited : images;
-  const plans = pool.filter(e => /floor\s*-?plan|layout|site\s*plan|\bplan\b/i.test(e.name));
-  let photos = pool.filter(e => !plans.includes(e));
-  const h = String(hint || '').trim().toLowerCase();
-  let cover = /^\d{1,3}$/.test(h) ? (Number(h) - 1 < photos.length ? Number(h) - 1 : -1) : h ? photos.findIndex(e => e.name.toLowerCase().includes(h)) : -1;
-  if (cover < 0) cover = photos.findIndex(e => /cover|hero/i.test(e.name));
-  const chosen = cover >= 0;
-  if (cover < 0) cover = Math.max(0, photos.findIndex(e => !NOT_COVER.test(e.name)));
-  if (cover > 0) photos = [photos[cover], ...photos.slice(0, cover), ...photos.slice(cover + 1)];
+  const entries = await folderEntries(id);
+  const images = entries.filter(e => e.image);
+  const { photos, plans, chosen } = orderPhotos(images, hint, cache.rooms);
+  // Photos the AI hasn't seen and whose name says no room: labelled once, after the page goes out.
+  const todo = images.filter(e => !cache.rooms.has(e.id) && !named(e)).map(e => ({ id: e.id, name: e.name }));
   const pdf = (entries.find(e => e.pdf && /brochure/i.test(e.name)) || {}).id || '';
-  const v = { photos: photos.slice(0, 60).map(e => e.id), plans: plans.slice(0, 6).map(e => e.id), pdf, chosen: chosen && photos.length > 0 };
+  const v = { photos: photos.slice(0, 60).map(e => e.id), plans: plans.slice(0, 6).map(e => e.id), pdf, chosen, todo };
   cache.folders.set(key, { at: Date.now(), v });
   return v;
 }
@@ -517,6 +564,8 @@ function notFound(origin, code) {
 }
 
 // ── the request ───────────────────────────────────────────────────────────────
+let later = p => { try { waitUntil(p); } catch { /* outside Vercel: it simply runs */ } };
+export const __setLater = fn => { later = fn; };
 export async function homePage(request) {
   const u = new URL(request.url);
   const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || u.host;
@@ -537,6 +586,12 @@ export async function homePage(request) {
   const sims = similar(all, L, 3);
   const [media, fx, simMedia] = await Promise.all([folderMedia(L.photosFolder, L.coverHint), rates(), Promise.all(sims.map(s => folderMedia(s.photosFolder, s.coverHint)))]);
   const more = sims.map((s, i) => ({ ...s, cover: simMedia[i].chosen ? simMedia[i].photos[0] : '' }));
+  if (!rowsLoader && media.todo && media.todo.length) later(labelOnce(L.code, L.photosFolder, media.todo).then(got => {
+    // This server shows the new order at once; the others when they next read the sheet (≤ 5 min).
+    if (!got.size) return;
+    for (const [id, room] of got) cache.rooms.set(id, room);
+    for (const k of [...cache.folders.keys()]) if (k.startsWith(L.photosFolder + '|')) cache.folders.delete(k);
+  }));
   const placeholders = u.searchParams.get('placeholders') === '1';
   return html(renderPage(L, media, more, fx, { origin, placeholders }), 200, placeholders ? 0 : 600);
 }

@@ -4,6 +4,7 @@ import { easyPost, EASY_MODEL } from './_easy.js';
 import { agentPost } from './_agent.js';
 import { attendancePost } from './_attendance.js';
 import { matchPost } from './_match.js';
+import { pitchPost } from './_pitch.js';
 import { activityPost } from './_activity.js';
 import { track, nameFor } from './_usage.js';
 
@@ -85,6 +86,7 @@ async function POST_raw(request) {
   if (op === 'agent') return agentPost(request);
   if (op === 'attendance') return attendancePost(request);
   if (op === 'match') return matchPost(request);
+  if (op === 'pitch') return pitchPost(request);
   if (op === 'activity') return activityPost(request);
   return testChatPost(request);
 }

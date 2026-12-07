@@ -1280,7 +1280,8 @@ function renderDetail(id){
     </div>`;
 
   // Order MUST match DETAIL_TABS — showTab() looks the panel up by index.
-  const matches = `<div class="tab-panel"><div class="sec">${ag ? '<div id="dpAgJump"></div>' : ''}<div id="dpMatches"></div>${ag ? '<div id="dpAgMatches"></div>' : ''}</div></div>`;
+  // The pitch sits above the buyers it is for (owner, 7 Dec 2026: a copy-ready message per property).
+  const matches = `<div class="tab-panel"><div class="sec">${ag ? '<div id="dpAgJump"></div>' : ''}<section id="dpPitch" aria-label="Pitch to matching clients"></section><div id="dpMatches"></div>${ag ? '<div id="dpAgMatches"></div>' : ''}</div></div>`;
   // An agent's access line (and what they can ask for) sits above every tab — never a tab of its own.
   document.getElementById('dpBody').innerHTML = (ag ? ag.accessPanel(p) : '') + overview + matches + specs + pitch + crm + internal;
   document.getElementById('dp').classList.add('open');
@@ -1288,7 +1289,14 @@ function renderDetail(id){
   const tabOn = { overview: true, matches: !locked, specs: !locked, pitch: !locked, notes: !ag || ag.allows(p, 'notes'), internal: !ag || ag.allows(p, 'internal') };
   document.querySelectorAll('.dp-tab').forEach((t,i)=>{ t.classList.toggle('active',i===0); t.style.display = tabOn[DETAIL_TABS[i]] ? '' : 'none'; });
   if(ag) ag.wire(p, document.getElementById('dpBody'));
-  if(!locked) renderMatchingBuyers(id);
+  if(!locked){
+    // Saving: the office, or an agent on their own property (the server checks again).
+    if(window.PinPitch) window.PinPitch.render(document.getElementById('dpPitch'), {
+      property: p, canSave: !ag || ag.canEdit(p),
+      token: window.dashboardAuth && window.dashboardAuth.getIdToken ? () => window.dashboardAuth.getIdToken() : null
+    });
+    renderMatchingBuyers(id);
+  }
   // Notes live in a subcollection, so they arrive after the panel paints —
   // repaintNotes() checks currentDetailId before writing, so a slow response
   // for a property the user already navigated away from is discarded.
@@ -1490,6 +1498,7 @@ function renderMatchingBuyers(id){
       limit: 40
     });
     const live = matches.filter(m => !m.vetoed).length;
+    if(window.PinPitch) window.PinPitch.audience(document.getElementById('dpPitch'), matches);
     PinMatchPanel.render(el, matches, {
       // Each buyer on two lines — score, chips, Open in CRM / Call — and the reasons behind "Show why"
       // (owner, 7 Dec 2026: every buyer's full breakdown open at once was far too long).
@@ -1510,10 +1519,13 @@ function renderMatchingBuyers(id){
         ].filter(Boolean).join(' · '),
         actions: [
           { id:'crm', key:m.lead.id, label:'Open in CRM →', primary:true },
-          m.lead.phone && !callBlocked(m.lead) ? { id:'call', key:m.lead.id, label:'Call', href:'tel:'+m.lead.phone } : null
+          m.lead.phone && !callBlocked(m.lead) ? { id:'call', key:m.lead.id, label:'Call', href:'tel:'+m.lead.phone } : null,
+          // The pitch above, to this buyer alone, with their name (shared-assets/pitch-panel.js).
+          m.lead.phone && window.PinPitch ? { id:'wa', key:m.lead.id, label:'WhatsApp the pitch' } : null
         ].filter(Boolean)
       }),
-      onAction: (act, key) => {
+      onAction: (act, key, m) => {
+        if(act === 'wa') window.PinPitch.whatsapp(document.getElementById('dpPitch'), (m && m.lead) || leads.find(l => l.id === key), m && m.pct);
         if(act === 'crm') window.open('crm.html?lead=' + encodeURIComponent(key), '_blank', 'noopener');
       }
     });
