@@ -97,7 +97,17 @@ async function thumb(id) {
   return { mimeType: type, data: Buffer.from(await res.arrayBuffer()).toString('base64') };
 }
 
-async function geminiLabels(pics) {
+// Gemini answers 429 / 503 when busy: try again twice, a few seconds apart (as api/_lead-ai.js does).
+async function geminiLabels(pics, tries = 3) {
+  for (let i = 0; ; i++) {
+    try { return await geminiOnce(pics); }
+    catch (e) {
+      if (i >= tries - 1 || !/Gemini (408|429|5\d\d)|abort|timeout/i.test(e.message)) throw e;
+      await new Promise(r => setTimeout(r, 2500 * (i + 1)));
+    }
+  }
+}
+async function geminiOnce(pics) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY is not set');
   const parts = [];
@@ -121,6 +131,7 @@ export const __setAi = (fn, th) => { labelImpl = fn || geminiLabels; thumbImpl =
 // [{id, name}] → Map id → room, for the photos the AI could see. Never throws.
 export async function labelPhotos(files) {
   const got = new Map();
+  got.failed = false;
   // A photo that can't be fetched (not shared, removed) is tried again tomorrow.
   const pics = (await Promise.allSettled(files.map(async f => ({ f, img: await thumbImpl(f.id) })))).filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!pics.length) return got;
@@ -131,13 +142,14 @@ export async function labelPhotos(files) {
       const room = roomOf(r.room);
       if (p && room) got.set(p.f.id, room);
     }
-  } catch (e) { console.error('photo rooms: AI failed:', e.message); }
+  } catch (e) { console.error('photo rooms: AI failed:', e.message); got.failed = true; }
   return got;
 }
 
 // ── once per property ─────────────────────────────────────────────────────────
 const tried = new Map();   // folder → when this server last tried it
-const RETRY_MS = 6 * 3600e3;
+const RETRY_MS = 6 * 3600e3;      // after it worked: a photo added later waits this long
+const RETRY_FAIL_MS = 10 * 60e3;   // after the AI or the sheet failed
 
 // Label `todo` ([{id, name}] — the property's photos with no label and no room in the name), once.
 // Returns Map id → room of what it wrote. Never throws. `deps` lets the tests run it without Google.
@@ -156,11 +168,13 @@ export async function labelOnce(code, folder, todo, deps = {}) {
     const day = new Date(now).toISOString().slice(0, 10);
     const batches = [];
     for (let i = 0; i < left.length; i += BATCH) batches.push(left.slice(i, i + BATCH));
-    for (const m of await Promise.all(batches.map(b => labelPhotos(b)))) for (const [id, room] of m) got.set(id, room);
+    let failed = false;
+    for (const m of await Promise.all(batches.map(b => labelPhotos(b)))) { failed = failed || m.failed; for (const [id, room] of m) got.set(id, room); }
+    if (failed) tried.set(folder, now - RETRY_MS + RETRY_FAIL_MS);   // what was missed: again on a visit 10 minutes on
     const rows = left.filter(f => got.has(f.id)).map(f => [code, f.id, f.name, got.get(f.id).replace('_', ' '), day]);
     await (deps.appendRows || appendRows)(token, rows);
     if (rows.length) console.log(`photo rooms: ${code} — ${rows.length} photo(s) labelled`);
-  } catch (e) { console.error('photo rooms failed:', code, e.message); got.clear(); }
+  } catch (e) { console.error('photo rooms failed:', code, e.message); got.clear(); tried.set(folder, now - RETRY_MS + RETRY_FAIL_MS); }
   return got;
 }
 export const __resetTried = () => tried.clear();

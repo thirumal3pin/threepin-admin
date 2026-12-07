@@ -62,6 +62,17 @@ await t('once per property: only unlabelled photos, written once, not retried st
   // A sheet failure never escapes (the page has already gone out).
   __resetTried();
   assert.equal((await labelOnce('KOTI0009', 'FOLDER', todo, { ...deps, appendRows: async () => { throw new Error('403'); } })).size, 0);
+  // A failure is tried again on a visit 10 minutes on, not 6 hours.
+  let clock = 1765100000000;
+  const d2 = { ...deps, now: () => clock, appendRows: async () => {} };
+  __resetTried();
+  __setAi(async () => { throw new Error('Gemini 503'); }, async id => ({ mimeType: 'image/webp', data: id }));
+  await labelOnce('K', 'F2', todo, d2);
+  __setAi(async pics => ({ photos: pics.map((p, i) => ({ n: i + 1, room: 'hall' })) }), async id => ({ mimeType: 'image/webp', data: id }));
+  clock += 5 * 60e3;
+  assert.equal((await labelOnce('K', 'F2', todo, d2)).size, 0, 'not within 10 minutes');
+  clock += 6 * 60e3;
+  assert.equal((await labelOnce('K', 'F2', todo, d2)).size, 2, 'again after 10 minutes');
   __setAi(); __resetTried();
 });
 
