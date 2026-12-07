@@ -897,6 +897,7 @@ function runBrief(){
     </div><div id="briefList"></div>`;
 
   PinMatchPanel.render(document.getElementById('briefList'), matches, {
+    fold: true,
     title: live === 1 ? '1 property worth sending' : `${live} properties worth sending`,
     subtitle: `out of ${properties.length} in the inventory`,
     empty: 'Nothing in the inventory answers this brief. The ruled-out list below says why for each one'
@@ -1490,6 +1491,9 @@ function renderMatchingBuyers(id){
     });
     const live = matches.filter(m => !m.vetoed).length;
     PinMatchPanel.render(el, matches, {
+      // Each buyer on two lines — score, chips, Open in CRM / Call — and the reasons behind "Show why"
+      // (owner, 7 Dec 2026: every buyer's full breakdown open at once was far too long).
+      fold: true,
       title: live === 1 ? '1 buyer worth calling' : `${live} buyers worth calling`,
       subtitle: window.PinAgent ? `out of your ${leads.length} lead${leads.length === 1 ? '' : 's'}` : `out of ${leads.length} in the CRM`,
       empty: matchLeadsFailed

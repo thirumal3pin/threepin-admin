@@ -2437,6 +2437,7 @@ function renderWaitingBuyers(x, lead) {
     });
     const live = matches.filter(m => !m.vetoed).length;
     window.PinMatchPanel.render(el, matches, {
+      fold: true,
       title: live === 0 ? 'Nobody is waiting for this yet'
         : live === 1 ? '1 buyer is already waiting' : `${live} buyers are already waiting`,
       subtitle: prof.provisional ? 'scored on the listing alone — it is not in the inventory yet' : '',
