@@ -29,7 +29,8 @@ export function roomOf(cell) {
   if (!s) return '';
   if (/plan|layout/.test(s)) return 'floor_plan';
   if (/exterior|outside|front|elevation|facade|façade|building|gate|entrance/.test(s)) return 'exterior';
-  if (/hall|living|lounge|drawing room/.test(s)) return 'hall';
+  if (/corridor|passage|hallway|lobby|foyer/.test(s)) return 'other';
+  if (/\bhall\b|living|lounge|drawing room/.test(s)) return 'hall';
   if (/dining/.test(s)) return 'dining';
   if (/document|brochure|text|price|map|screenshot/.test(s)) return 'document';
   return ROOM_WORDS.find(w => s.includes(w)) || 'other';
@@ -74,14 +75,14 @@ async function appendRows(token, rows) {
 const SYSTEM = `You label photos of Indian property listings (apartments, villas, houses, offices, plots) for a website.
 For each numbered photo say what it mainly shows, with exactly one of these words:
 exterior — the building or house from outside: front, elevation (photo or 3D render), facade, gate, compound, entrance from outside
-hall — living room, drawing room, lounge, family room
+hall — the living room, drawing room, lounge or family room: a room with sofas, a TV, or open space to sit (in India "hall" means this room, NOT a corridor)
 dining — dining room or dining table area
 kitchen, bedroom, bathroom (incl. toilet, wash area), balcony (incl. utility balcony, sit-out), terrace (open roof)
 amenity — pool, gym, clubhouse, garden, play area, lobby, corridor, lift, parking
 view — the view from a window or balcony, the street, the neighbourhood
 floor_plan — a floor plan, unit plan, site plan or master plan drawing
 document — a page of mostly text or numbers: brochure page, price sheet, specifications, map, screenshot
-other — anything else (empty room you cannot tell, staircase, pooja room, store room, a detail close-up)
+other — anything else: a corridor or passage, a staircase, a pooja room, a store room, a wardrobe or door close-up, an empty room you cannot tell
 If a photo shows an open living-and-dining space, say hall.`;
 const SCHEMA = {
   type: 'object', additionalProperties: false, required: ['photos'],

@@ -100,13 +100,14 @@ export function roomRank(name) {
 const LAST = 9;
 // A name that says some other room ("Bedroom 2", "kitchen") is believed over the AI too.
 const OTHER_ROOM = /bed ?room|master|kitchen|bath|toilet|wash|balcony|terrace|pooja|puja|store|utility|parking|lift|gym|pool|garden|study/;
-const named = e => roomRank(e.name) < ROOMS.length || OTHER_ROOM.test(base(e.name).toLowerCase().replace(/[_\-.]+/g, ' '));
+const named = e => roomRank(e.name) < ROOMS.length || /floor[\s_-]*plan|layout/i.test(e.name) || OTHER_ROOM.test(base(e.name).toLowerCase().replace(/[_\-.]+/g, ' '));
 function rankOf(e, rooms) {
   const byName = roomRank(e.name);
   if (byName < ROOMS.length) return byName;
   if (OTHER_ROOM.test(base(e.name).toLowerCase().replace(/[_\-.]+/g, ' '))) return ROOMS.length;
+  // The AI's exterior / hall / dining comes just after a photo a person named for that room.
   const r = rooms.get(e.id);
-  return r === 'exterior' ? 0 : r === 'hall' ? 1 : r === 'dining' ? 2 : r === 'document' ? LAST : ROOMS.length;
+  return r === 'exterior' ? 0.5 : r === 'hall' ? 1.5 : r === 'dining' ? 2.5 : r === 'document' ? LAST : ROOMS.length;
 }
 export function orderPhotos(images, hint = '', rooms = new Map()) {
   const named = [...images].sort(naturally);
@@ -215,8 +216,15 @@ function copyFor(L) {
   const res = L.category === 'residential';
   const book = res ? 'Book a viewing' : 'Book a site visit';
   return {
-    book, visitWord: res ? 'viewing' : 'site visit',
+    book, visitWord: res ? 'viewing' : 'site visit', category: L.category,
     titles: { visit: book, video: 'Book a live video tour', brochure: 'Get the brochure', call: 'Ask for a call back', similar: 'Tell us what you’re looking for' },
+    ledes: {
+      visit: 'Leave your name and number — we’ll fix a time with you on WhatsApp.',
+      video: 'We’ll show it to you live on a WhatsApp video call, at a time that suits you.',
+      brochure: 'Leave your name and number — we’ll send it to you on WhatsApp.',
+      call: 'Leave your name and number — we’ll call you back.',
+      similar: `We’ll send you ${res ? 'homes' : 'properties'} like this one that are available now.`
+    },
     priceLabel: L.deal === 'rent' ? (L.category === 'commercial' ? 'Lease rent' : 'Monthly rent') : 'Asking price',
     things: res ? 'homes' : 'properties', it: res ? 'the home' : 'the property',
     amenities: res ? 'Amenities' : 'Features'
@@ -244,7 +252,7 @@ export function renderPage(L, media, more, fx, { origin, placeholders = false } 
 
   const data = {
     code: L.code, headline: L.headline, area: L.area, url, wa: SITE.whatsapp, phone: SITE.phoneDisplay, brand: SITE.brandShort,
-    deal: L.deal, category: L.category, visit: C.visitWord, titles: C.titles, gone, brochure, photos: photos.length,
+    deal: L.deal, category: L.category, visit: C.visitWord, titles: C.titles, ledes: C.ledes, gone, brochure, photos: photos.length,
     price: { inr: L.price.inr, kind: L.price.kind, deal: L.deal }, rates: fx, pixel: SITE.metaPixelId || ''
   };
 
@@ -354,31 +362,23 @@ export function renderPage(L, media, more, fx, { origin, placeholders = false } 
     <h2 id="lo-h">${nb(L.area)}</h2>
     ${(L.landmarks.length || L.metro) ? `<ul class="near">${L.landmarks.map(l => `<li class="rv">${ICON.pin}<span>${nb(l)}</span></li>`).join('')}${L.metro ? `<li class="rv"><span class="metro" aria-hidden="true">M</span><span>${nb(L.metro)}</span></li>` : ''}</ul>` : ''}
     <div class="map" data-map="${esc(mapQuery)}">
-      <p>The exact address is shared when you book a ${esc(C.visitWord)}.</p>
+      <p>The pin shows the area, not the ${C.category === 'residential' ? 'house' : 'property'} — we share the exact address when you book a ${esc(C.visitWord)}.</p>
       <button type="button" class="btn btn-ghost btn-sm" data-map-load>${ICON.pin}<span>Show the area on a map</span></button>
     </div>
   </section>`;
 
-  // The enquiry, with what an overseas buyer needs to hear right above it.
-  const seg = (name, legend, items) => `
-        <fieldset class="seg"${name === 'when' ? ' data-when' : ''}>
-          <legend>${legend}</legend>
-          ${items.map(([v, t, on]) => `<label><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}><span>${t}</span></label>`).join('')}
-        </fieldset>`;
+  // The enquiry (owner, 7 Dec 2026: "more simple … multiple buttons on the same screen … confusing"):
+  // a name, a number and one button. What they want comes from the button that brought them here
+  // ("Book a viewing", "Get the brochure"); one quiet link switches between a visit and a video tour.
+  // When to come is settled on WhatsApp.
+  const startIntent = gone ? 'similar' : 'visit';
   const enquire = `
   <section class="sec enquire" id="enquire" aria-labelledby="en-h">
-    <h2 id="en-h" data-form-title>${esc(gone ? C.titles.similar : C.titles.visit)}</h2>
-    ${gone ? `<p class="lede">We’ll send you ${C.things} like this one that are available now.</p>` : `
-    <p class="lede">In person or by live video — whichever suits you.</p>
-    <ul class="assure">
-      <li>${ICON.check}<span>Live video walkthroughs on WhatsApp, at a time that suits your time zone.</span></li>
-      <li>${ICON.check}<span>Family in ${esc(SITE.city)}? We’ll show them ${C.it} on your behalf.</span></li>
-      <li>${ICON.check}<span>One WhatsApp thread for questions, documents and visits.</span></li>
-    </ul>`}
+    <h2 id="en-h" data-form-title>${esc(C.titles[startIntent])}</h2>
+    <p class="lede" data-form-lede>${esc(C.ledes[startIntent])}</p>
     <form class="form" data-form novalidate>
       <div class="form-fields" data-fields>
-        ${gone ? '<input type="hidden" name="intent" value="similar">' : seg('intent', 'I’d like', [['visit', 'To visit in person', 1], ['video', 'A video tour'], ...(brochure ? [['brochure', 'The brochure']] : []), ['call', 'A call back']])}
-        ${gone ? '' : seg('when', 'When suits you', [['today', 'Today'], ['tomorrow', 'Tomorrow', 1], ['weekend', 'This weekend'], ['later', 'Later']])}
+        <input type="hidden" name="intent" value="${startIntent}">
         <div class="field">
           <label for="f-name">Your name</label>
           <input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="60" enterkeyhint="next" data-error="e-name">
@@ -396,7 +396,8 @@ export function renderPage(L, media, more, fx, { origin, placeholders = false } 
           <p class="err" id="e-phone">Please add a phone number we can call — digits only.</p>
         </div>
         <button class="btn btn-primary btn-wide" type="submit">${ICON.wa}<span>Continue on WhatsApp</span></button>
-        <p class="fine">WhatsApp opens with your message written. Nothing is sent until you press Send.</p>
+        <p class="fine">WhatsApp opens with your message ready. Nothing is sent until you press Send.</p>
+        ${gone ? '' : '<p class="alt"><button type="button" class="link-btn" data-switch></button></p>'}
       </div>
       <div class="done" data-done hidden tabindex="-1">
         <span class="done-mark" aria-hidden="true">${ICON.check}</span>
@@ -529,8 +530,7 @@ ${pixel}
   </div>
 </footer>
 <nav class="dock" aria-label="Quick contact" data-dock>
-  ${waA(quickText, 'btn btn-ghost', `${ICON.wa}<span>WhatsApp</span>`)}
-  <a class="btn btn-primary" href="#enquire" data-intent="${gone ? 'similar' : 'visit'}">${esc(gone ? 'Find similar' : C.book)}</a>
+  <a class="btn btn-primary" href="#enquire" data-intent="${gone ? 'similar' : 'visit'}" data-dock-book>${esc(gone ? `See similar ${C.things}` : C.book)}</a>
 </nav>
 ${photos.length ? `<dialog class="viewer" id="viewer" aria-label="Photos" closedby="any">
   <div class="viewer-bar">
@@ -552,7 +552,7 @@ ${photos.length ? `<dialog class="viewer" id="viewer" aria-label="Photos" closed
 </html>`;
 }
 
-export const ASSET_V = '2';
+export const ASSET_V = '3';
 
 function notFound(origin, code) {
   return `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">

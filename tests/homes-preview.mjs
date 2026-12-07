@@ -160,19 +160,34 @@ for (const code of CODES) {
       ok(`${dev}: viewer photo uncropped; "Ask about this photo" names it`, fit === 'contain' && askHref.includes(`photo ${total < 2 ? 1 : 2} of ${total}`), `${fit} ${askHref.slice(-90)}`);
     }
 
+    // the map: loads on request, and the "exact address" note stays under it
+    if (await page.$('[data-map-load]')) {
+      await page.route('https://maps.google.com/**', r => r.fulfill({ contentType: 'text/html', body: '<p>map</p>' }));
+      await page.evaluate(() => document.querySelector('[data-map-load]').click());
+      const m = await page.evaluate(() => { const b = document.querySelector('[data-map]'); return { iframe: !!b.querySelector('iframe'), note: (b.querySelector('p') || {}).textContent || '' }; });
+      await page.evaluate(() => document.querySelector('[data-map]').scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.screenshot({ path: join(OUT, `${code}-${dev}-map.png`) });
+      ok(`${dev}: the map opens and still says the exact address comes with a booking`, m.iframe && /^The pin shows the area, not the .* exact address when you book/.test(m.note), JSON.stringify(m));
+    }
+
     // the enquiry: empty send shows errors; a filled one opens WhatsApp with everything in it
     await page.evaluate(() => { window.__opened = []; HTMLAnchorElement.prototype.click = function () { window.__opened.push(this.href); }; });
     await page.evaluate(() => document.querySelector('#enquire').scrollIntoView({ behavior: 'instant' }));
+    await page.screenshot({ path: join(OUT, `${code}-${dev}-form.png`) });
     await page.click('[data-form] button[type=submit]');
     const errs = await page.$$eval('.err', es => es.filter(e => getComputedStyle(e).display !== 'none').length);
     ok(`${dev}: empty form shows both errors`, errs === 2, errs);
     await page.screenshot({ path: join(OUT, `${code}-${dev}-form-errors.png`) });
     await page.fill('#f-name', 'Ravi Kumar'); await page.fill('#f-phone', '98400 12345');
     const gone = await page.evaluate(() => JSON.parse(document.getElementById('page-data').textContent).gone);
+    // Simple (owner, 7 Dec): a name, a number, one button — and at most one quiet link.
+    const ctl = await page.evaluate(() => { const f = document.querySelector('[data-fields]'); const vis = e => e.offsetParent !== null; return { inputs: [...f.querySelectorAll('input:not([type=hidden]), select')].filter(vis).length, buttons: [...f.querySelectorAll('button')].filter(vis).map(b => b.textContent.trim()) }; });
+    ok(`${dev}: the form is a name, a number and one button`, ctl.inputs === 3 && ctl.buttons.length <= 2 && ctl.buttons[0] === 'Continue on WhatsApp', JSON.stringify(ctl));
     if (!gone) {
-      await page.click('label:has(input[value="video"])');
+      await page.click('[data-switch]');
       const t = await page.$eval('[data-form-title]', h => h.textContent);
-      ok(`${dev}: form heading follows the choice`, t === 'Book a live video tour', t);
+      const l = await page.$eval('[data-switch]', b => b.textContent);
+      ok(`${dev}: "Prefer a live video tour?" switches the form`, t === 'Book a live video tour' && l === 'Prefer to visit in person?', `${t} / ${l}`);
     }
     await page.click('[data-form] button[type=submit]');
     const opened = await page.evaluate(() => window.__opened);
@@ -198,7 +213,8 @@ for (const code of CODES) {
   ok('Dubai visitor: price shown in AED, short', fx.shown && /^≈ AED\s[\d.]+M$/.test(fx.text), JSON.stringify(fx));
   ok('Dubai visitor: dial code +971', fx.cc === '+971', fx.cc);
   ok('Dubai visitor: the form starts at a video tour', fx.intent === 'video' && fx.title === 'Book a live video tour', JSON.stringify(fx));
-  const href = await page.$eval('[data-dock] a[data-wa]', a => decodeURIComponent(a.href));
+  ok('Dubai visitor: the phone button says "Book a video tour", like the form', (await page.$eval('[data-dock-book]', a => a.textContent)) === 'Book a video tour');
+  const href = await page.$eval('a[data-wa]', a => decodeURIComponent(a.href));
   ok('ad tags ride along in the quick WhatsApp message', href.includes('Source: instagram · anna-nagar-villament'), href.slice(-80));
   await page.screenshot({ path: join(OUT, 'ANNE002-dubai.png') });
   await ctx.close();

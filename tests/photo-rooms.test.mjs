@@ -10,7 +10,7 @@ const F = names => names.map((name, i) => ({ id: 'f' + i, name, image: true }));
 
 await t('a Room cell, as the AI or a person writes it', () => {
   for (const [cell, want] of [['exterior', 'exterior'], ['Front elevation', 'exterior'], ['Living room', 'hall'], ['HALL', 'hall'], ['dining', 'dining'],
-    ['floor plan', 'floor_plan'], ['floor_plan', 'floor_plan'], ['Brochure page', 'document'], ['bedroom', 'bedroom'], ['pooja room', 'other'], ['', '']]) assert.equal(roomOf(cell), want, cell);
+    ['floor plan', 'floor_plan'], ['floor_plan', 'floor_plan'], ['Brochure page', 'document'], ['bedroom', 'bedroom'], ['pooja room', 'other'], ['corridor', 'other'], ['Hallway', 'other'], ['passage', 'other'], ['', '']]) assert.equal(roomOf(cell), want, cell);
 });
 
 await t('camera-named photos are ordered by what the AI saw', () => {
@@ -24,6 +24,9 @@ await t('camera-named photos are ordered by what the AI saw', () => {
   assert.equal(orderPhotos(F(['Hall.jpg', 'IMG_9.jpg']), '', new Map([['f1', 'exterior']])).photos[0].name, 'IMG_9.jpg');
   assert.equal(orderPhotos(F(['Bedroom.jpg', 'IMG_9.jpg']), '', new Map([['f0', 'exterior'], ['f1', 'hall']])).photos[0].name, 'IMG_9.jpg', 'the name says bedroom, so the AI label is not used');
   assert.equal(orderPhotos(F(['IMG_1.jpg', 'IMG_2.jpg']), '2', new Map([['f0', 'exterior']])).photos[0].name, 'IMG_2.jpg');
+  // KOTI0001: the AI called "courtyard" a hall; "Open Living" (named by a person) still comes first.
+  const k1 = orderPhotos(F(['courtyard.png', 'Dining.png', 'Front view.png', 'Open Living.png']), '', new Map([['f0', 'hall']]));
+  assert.deepEqual(k1.photos.map(e => e.name), ['Front view.png', 'Open Living.png', 'courtyard.png', 'Dining.png']);
   // Nothing known: folder order, never a brochure page first.
   const none = orderPhotos(F(['IMG_1.jpg', 'IMG_2.jpg']), '', new Map([['f0', 'document']]));
   assert.equal(none.photos[0].name, 'IMG_2.jpg');

@@ -120,16 +120,26 @@ const offset = (() => { const m = -new Date().getTimezoneOffset(); const s = m >
 (() => {
   const form = $('[data-form]');
   if (!form) return;
-  const fields = $('[data-fields]', form), when = $('[data-when]', form), done = $('[data-done]', form), cc = $('[data-cc]', form);
-  const title = $('[data-form-title]');
+  const fields = $('[data-fields]', form), done = $('[data-done]', form), cc = $('[data-cc]', form);
+  const title = $('[data-form-title]'), lede = $('[data-form-lede]'), sw = $('[data-switch]', form);
   if (homeDial) { const o = $$('option', cc).find(x => x.value === homeDial); if (o) cc.value = o.value; }
   const intentOf = () => (form.elements.intent.value || 'visit');
-  // the heading says what the visitor chose; "when" doesn't apply to a brochure
-  const sync = () => { const i = intentOf(); if (when) when.hidden = i === 'brochure'; if (title && D.titles[i]) title.textContent = D.titles[i]; };
-  const pick = v => { const r = $(`input[name="intent"][value="${v}"]`, form); if (r) { r.checked = true; sync(); } };
+  // The heading and the line under it say what the visitor asked for; one link offers the other way.
+  const SWITCH = { visit: ['video', 'Prefer a live video tour?'], video: ['visit', 'Prefer to visit in person?'] };
+  const sync = () => {
+    const i = intentOf();
+    if (title && D.titles[i]) title.textContent = D.titles[i];
+    if (lede && D.ledes && D.ledes[i]) lede.textContent = D.ledes[i];
+    if (sw) { const s = SWITCH[i]; sw.hidden = !s; if (s) { sw.dataset.to = s[0]; sw.textContent = s[1]; } }
+  };
+  const pick = v => { if (D.titles[v] && !D.gone) { form.elements.intent.value = v; sync(); } };
+  if (sw) sw.addEventListener('click', () => { pick(sw.dataset.to); $('#f-name').focus({ preventScroll: true }); });
   // From abroad, a live video tour is the likelier first step.
-  if (!inIndia && !D.gone) pick('video');
-  form.addEventListener('change', e => { if (e.target.name === 'intent') sync(); });
+  if (!inIndia && !D.gone) {
+    pick('video');
+    // …and the phone's one button says so.
+    const b = $('[data-dock-book]'); if (b) b.textContent = 'Book a video tour';
+  }
   sync();
 
   // Buttons elsewhere ("Book a viewing", "Get the brochure") pick the matching option on the way
@@ -140,7 +150,6 @@ const offset = (() => { const m = -new Date().getTimezoneOffset(); const s = m >
     if (fine) setTimeout(() => $('#f-name').focus({ preventScroll: true }), 450);
   });
 
-  const WHEN = { today: 'today', tomorrow: 'tomorrow', weekend: 'this weekend', later: 'at a time that suits you' };
   form.addEventListener('submit', e => {
     e.preventDefault();
     const name = form.elements.name.value.trim(), phone = form.elements.phone.value.trim();
@@ -152,14 +161,14 @@ const offset = (() => { const m = -new Date().getTimezoneOffset(); const s = m >
       if (bad.includes(el)) el.setAttribute('aria-describedby', err.id); else el.removeAttribute('aria-describedby');
     }
     if (bad.length) { bad[0].focus(); return; }
-    const intent = intentOf(), w = (form.elements.when && WHEN[form.elements.when.value]) || '';
+    const intent = intentOf();
     const what = `${D.headline}, ${D.area} (Ref ${D.code})`;
     const abroad = !inIndia && placeName ? ` I'm in ${placeName} (${offset}).` : '';
     const line = {
-      visit: `I'd like to arrange a ${D.visit} of ${what} — ${w}.`,
-      video: `I'd like a live video tour of ${what} — ${w}.${abroad}`,
+      visit: `I'd like to arrange a ${D.visit} of ${what}. When can I come?`,
+      video: `I'd like a live video tour of ${what}.${abroad}`,
       brochure: `Please send me the brochure for ${what}.`,
-      call: `Please call me about ${what} — ${w}.${abroad}`,
+      call: `Please call me about ${what}.${abroad}`,
       similar: `I saw ${what}, which is no longer available. Please send me similar ${D.category === 'residential' ? 'homes' : 'properties'}.${abroad}`
     }[intent];
     const text = `Hello ${D.brand}, I'm ${name}. ${line}\nMy number: ${cc.value} ${digits}\n${D.url}${tag}`;
@@ -193,7 +202,9 @@ for (const b of $$('[data-map-load]')) b.addEventListener('click', () => {
     src: `https://maps.google.com/maps?q=${encodeURIComponent(box.dataset.map)}&z=14&output=embed`,
     title: `Map of ${D.area}`, loading: 'lazy', referrerPolicy: 'no-referrer-when-downgrade'
   });
-  box.replaceChildren(f);
+  // The note stays, under the map (owner, 7 Dec): the pin is the area, not the house.
+  const note = box.querySelector('p');
+  box.replaceChildren(f, ...(note ? [note] : []));
 });
 
 // ── search: drop empty boxes so the link on threepin.in stays clean ──
@@ -210,7 +221,8 @@ for (const f of $$('[data-search]')) f.addEventListener('submit', () => { for (c
     const y = scrollY;
     if (dock) {
       const f = form && form.getBoundingClientRect();
-      dock.classList.toggle('off', !!f && f.top < innerHeight * 0.75 && f.bottom > innerHeight * 0.25);
+      // Out of the way as soon as any of the form is on screen: its own button is the one to press.
+      dock.classList.toggle('off', !!f && f.top < innerHeight && f.bottom > 0);
     }
     if (top && !wide.matches) {
       if (y < 80 || y < lastY - 6) top.classList.toggle('away', false);
