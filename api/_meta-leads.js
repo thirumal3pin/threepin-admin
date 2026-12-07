@@ -96,11 +96,31 @@ async function google(deps, tokenP, url, what, shareWith, body) {
 }
 
 async function sheetMeta(deps, tokenP, spreadsheetId, shareWith) {
-  const d = await google(deps, tokenP, `${SHEETS}${spreadsheetId}?fields=properties.title,sheets.properties(sheetId,title,gridProperties.rowCount)`, 'this sheet', shareWith);
+  const d = await google(deps, tokenP, `${SHEETS}${spreadsheetId}?fields=properties.title,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`, 'this sheet', shareWith);
   return {
     title: (d.properties && d.properties.title) || '',
-    tabs: (d.sheets || []).map(s => ({ gid: s.properties.sheetId, title: s.properties.title, rows: (s.properties.gridProperties || {}).rowCount || 0 }))
+    tabs: (d.sheets || []).map(s => ({ gid: s.properties.sheetId, title: s.properties.title,
+      rows: (s.properties.gridProperties || {}).rowCount || 0, cols: (s.properties.gridProperties || {}).columnCount || 0 }))
   };
+}
+
+// A1 cell ("AA12") → { col: 0-based, row: 0-based }.
+export function cellIndex(a1) {
+  const m = /^([A-Z]+)(\d+)$/.exec(String(a1 || ''));
+  if (!m) return null;
+  return { col: m[1].split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1, row: Number(m[2]) - 1 };
+}
+
+// Google refuses a write past a tab's last column or row ("exceeds grid limits"), so a new column
+// (Follow up 3, Rating…) first grows the tab to fit. `tab` is from sheetMeta.
+async function ensureGrid(deps, tokenP, spreadsheetId, tab, updates, shareWith) {
+  let maxCol = -1, maxRow = -1;
+  for (const u of updates) { const c = cellIndex(u.range); if (c) { maxCol = Math.max(maxCol, c.col); maxRow = Math.max(maxRow, c.row); } }
+  const requests = [];
+  if (tab.cols && maxCol >= tab.cols) requests.push({ appendDimension: { sheetId: tab.gid, dimension: 'COLUMNS', length: maxCol + 1 - tab.cols } });
+  if (tab.rows && maxRow >= tab.rows) requests.push({ appendDimension: { sheetId: tab.gid, dimension: 'ROWS', length: maxRow + 1 - tab.rows } });
+  if (!requests.length) return;
+  await google(deps, tokenP, `${SHEETS}${spreadsheetId}:batchUpdate`, 'this sheet', shareWith, { requests });
 }
 
 async function batchGet(deps, tokenP, spreadsheetId, ranges, shareWith) {
@@ -284,6 +304,7 @@ export async function metaLeadsAction(user, body, deps) {
       }
       const plan = planSheetWrite({ values: values || [], overrides: tab.overrides || {}, edits });
       if (plan.updates.length) {
+        await ensureGrid(deps, wtok, sid, now, plan.updates, shareWith);
         await google(deps, wtok, `${SHEETS}${sid}/values:batchUpdate`, 'this sheet', shareWith, {
           valueInputOption: 'RAW',
           data: plan.updates.map(u => ({ range: `${quoteTab(now.title)}!${u.range}`, values: [[u.value]] }))
@@ -386,6 +407,7 @@ export async function metaLeadsAction(user, body, deps) {
             try {
               const plan = planSheetWrite({ values: tab.values, overrides: tab.overrides, edits: want });
               if (plan.updates.length) {
+                await ensureGrid(deps, deps.token(sa, WRITE_SCOPE), s.spreadsheetId, f.now, plan.updates, shareWith);
                 await google(deps, deps.token(sa, WRITE_SCOPE), `${SHEETS}${s.spreadsheetId}/values:batchUpdate`, 'this sheet', shareWith, {
                   valueInputOption: 'RAW', data: plan.updates.map(u => ({ range: `${quoteTab(f.now.title)}!${u.range}`, values: [[u.value]] }))
                 });

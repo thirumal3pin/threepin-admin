@@ -97,6 +97,15 @@ export function fakeSheetsFetch(locked = new Set()) {
   const data = JSON.parse(JSON.stringify(SHEETS));
   const byId = Object.fromEntries(Object.values(data).map(s => [s.id, s]));
   const calls = [];
+  // Each tab's grid, as Google keeps it: 1000 × 26 unless a test sets tab.grid (or the data is wider).
+  // Kept off the tab's enumerable fields so it never changes the sheet's modifiedTime below.
+  const gridOf = t => {
+    if (!Object.getOwnPropertyDescriptor(t, 'grid') || Object.getOwnPropertyDescriptor(t, 'grid').enumerable) {
+      const g = t.grid || { rows: Math.max(1000, t.values.length), cols: Math.max(26, ...t.values.map(r => r.length)) };
+      Object.defineProperty(t, 'grid', { value: g, writable: true, enumerable: false, configurable: true });
+    }
+    return t.grid;
+  };
   const res = (status, body) => ({ ok: status < 300, status, json: async () => body });
   const fetch = async (url, opts = {}) => {
     const u = new URL(url);
@@ -105,15 +114,32 @@ export function fakeSheetsFetch(locked = new Set()) {
     if (wm) {
       if (locked.has(wm[1])) return res(403, { error: { message: 'no' } });
       const sh = byId[wm[1]];
-      for (const d of JSON.parse(opts.body).data) {
+      const cells = JSON.parse(opts.body).data.map(d => {
         const mm = d.range.match(/^'((?:[^']|'')+)'!([A-Z]+)(\d+)$/);
         const tab = sh.tabs.find(t => t.title === mm[1].replace(/''/g, "'"));
         const col = mm[2].split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1, row = Number(mm[3]) - 1;
+        return { d, tab, col, row, mm };
+      });
+      // Google refuses the whole write if any cell is past the tab's grid.
+      const over = cells.find(c => c.col >= gridOf(c.tab).cols || c.row >= gridOf(c.tab).rows);
+      if (over) return res(400, { error: { message: `Invalid data[0]: Range (${over.tab.title}!${over.mm[2]}${over.mm[3]}) exceeds grid limits. Max rows: ${gridOf(over.tab).rows}, max columns: ${gridOf(over.tab).cols}` } });
+      for (const { d, tab, col, row } of cells) {
         while (tab.values.length <= row) tab.values.push([]);
         while (tab.values[row].length <= col) tab.values[row].push('');
         tab.values[row][col] = d.values[0][0];
       }
       return res(200, { totalUpdatedCells: JSON.parse(opts.body).data.length });
+    }
+    // spreadsheets.batchUpdate: appendDimension grows a tab's grid.
+    const bm = u.pathname.match(/\/v4\/spreadsheets\/([^/:]+):batchUpdate$/);
+    if (bm) {
+      const sh = byId[bm[1]];
+      for (const r of JSON.parse(opts.body).requests || []) {
+        const a = r.appendDimension; if (!a) continue;
+        const g = gridOf(sh.tabs.find(t => t.gid === a.sheetId));
+        if (a.dimension === 'COLUMNS') g.cols += a.length; else g.rows += a.length;
+      }
+      return res(200, { replies: [] });
     }
     const fm = u.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/);
     if (fm) {
@@ -136,7 +162,7 @@ export function fakeSheetsFetch(locked = new Set()) {
     if (locked.has(m[1])) return res(403, { error: { code: 403, message: 'The caller does not have permission' } });
     const sh = byId[m[1]];
     if (!sh) return res(404, { error: { message: 'Requested entity was not found.' } });
-    if (!m[2]) return res(200, { properties: { title: sh.title }, sheets: sh.tabs.map(t => ({ properties: { sheetId: t.gid, title: t.title, gridProperties: { rowCount: 1000 } } })) });
+    if (!m[2]) return res(200, { properties: { title: sh.title }, sheets: sh.tabs.map(t => ({ properties: { sheetId: t.gid, title: t.title, gridProperties: { rowCount: gridOf(t).rows, columnCount: gridOf(t).cols } } })) });
     const ranges = u.searchParams.getAll('ranges');
     return res(200, { valueRanges: ranges.map(r => {
       const mm = r.match(/^'((?:[^']|'')+)'!([A-Z]+)(\d+):([A-Z]+)(\d+)$/);

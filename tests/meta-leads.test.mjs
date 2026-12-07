@@ -365,6 +365,14 @@ async function server(locked) {
   const [r2, s2] = await metaLeadsAction({ tenantId: 't_3pin', email: 'admin@threepin.in' }, { action: 'write', spreadsheetId: SHEETS.KDB.id, gid: 222, edits: [{ metaId: 'l:3004', field: 'remarks', value: 'Called' }] },
     { db: brokenDb, fetch: sheets.fetch, serviceAccount: { client_email: 'sa@x' }, token: async () => 'tok', now: () => NOW, team: async () => [] });
   eq('The edit log failing: the sheet was written and the answer says so', [s2, r2.applied.length, sheets.data.KDB.tabs[1].values[4][21]], [200, 1, 'Called']);
+  // A tab whose grid ends right where its columns do (7 Dec: "Range (Sheet3!AA1) exceeds grid limits"):
+  // the next follow-up column needs a new grid column, added before the write.
+  const t3 = sheets.data.KDB.tabs[1];
+  const width = Math.max(...t3.values.map(x => x.length));
+  t3.grid = { rows: 1000, cols: width };
+  [r, s] = await act('admin@threepin.in', { action: 'write', spreadsheetId: SHEETS.KDB.id, gid: 222, edits: [{ metaId: 'l:3003', field: 'followup', next: true, value: 'No follow-up needed' }] });
+  eq('A full-width tab: the grid grows by one column and the note is written', [s, r.added.map(a => a.col), t3.grid.cols, t3.values[3][width]], [200, [width], width + 1, 'No follow-up needed']);
+  ok('…by appendDimension, before the values', sheets.calls.findIndex(c => /^POST .*:batchUpdate$/.test(c) && !/values:/.test(c)) < sheets.calls.length - 1);
 }
 // ── Refresh: a sheet not modified since the last read is not read again ──
 {
