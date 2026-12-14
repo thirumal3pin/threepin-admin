@@ -127,6 +127,14 @@ export function renderProfile() {
         </div>
         <div class="row2">
           ${field('Branch', 'bankDetails.branch', s.bankDetails?.branch)}
+          <div class="field">
+            <label for="s_bankDetails.accountType">Account type</label>
+            <select id="s_bankDetails.accountType" data-s="bankDetails.accountType">
+              ${['Current', 'Savings'].map(t => `<option value="${t}" ${(s.bankDetails?.accountType || 'Current') === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="row2">
           ${field('Cheques / DDs in favour of', 'chequeFavour', s.chequeFavour, { placeholder: s.bankDetails?.accountName || s.companyName || '', hint: 'Leave blank to use the account name.' })}
         </div>
       </div>

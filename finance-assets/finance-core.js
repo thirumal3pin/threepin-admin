@@ -326,7 +326,7 @@ export function defaultSettings() {
     capitalisationThreshold: 5000,
     emailDigest: { enabled: true, to: [] },
     bankAccounts: [],
-    bankDetails: { bankName: '', accountName: '', accountNo: '', ifsc: '', branch: '' },
+    bankDetails: { bankName: '', accountName: '', accountNo: '', ifsc: '', branch: '', accountType: 'Current' },
     attachmentBackend: 'drive',     // 'storage' | 'drive'
     driveFolderId: '',              // Drive folder that holds finance attachments
     openingPosted: false,
