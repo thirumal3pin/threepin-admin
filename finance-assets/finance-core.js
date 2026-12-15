@@ -2466,6 +2466,35 @@ const HALF_PAISA = 0.005;
 export const billOutstanding = b => r2(num(b.net ?? b.total) - num(b.paid));
 export const invoiceOutstanding = i => r2(num(i.total) - num(i.paid));
 
+// What can still be changed on an invoice already issued (owner, 15 Dec 2026: "edit from the
+// existing invoice until payment is recorded"). Until money comes in against it:
+//   'full'    — an invoice raised on the Invoices tab: client, billed-to details, lines,
+//               amounts, GST, dates, note. It keeps its number; if it is in the books, its entry
+//               is reversed and a corrected one posted in its place.
+//   'details' — the billed-to details, due date and note only, where the figures belong to
+//               something else (the deal that raised it, or an entry it was attached to), or
+//               the invoice's month is closed and its figures stand.
+//   null      — nothing: a payment is recorded, it is a credit note, or it has been reversed.
+// `why` says what holds it back, in words for the screen.
+export function invoiceEditMode(inv, s = S) {
+  if (!inv) return { mode: null, why: 'Invoice not found' };
+  if (inv.kind === 'creditnote') return { mode: null, why: 'A credit note cannot be edited' };
+  if (inv.status === 'void') return { mode: null, why: 'This invoice has been reversed with a credit note' };
+  const allocated = (inv.allocations || []).reduce((a, x) => a + num(x.amt), 0);
+  if (allocated > HALF_PAISA || (!inv.unposted && num(inv.paid) > HALF_PAISA)) {
+    return { mode: null, why: 'A payment is recorded against it. Reverse the payment first, or reduce it with a credit note.' };
+  }
+  if (!inv.unposted && inv.paid === undefined) return { mode: null, why: 'Raised before payments were tracked' };
+  if (inv.kind !== 'direct') return { mode: 'details', why: 'Its amount comes from the deal that raised it.' };
+  if (inv.linkedEntry) return { mode: 'details', why: 'Its amount comes from the entry it is attached to — detach it to change the amount.' };
+  if (!inv.unposted) {
+    const t = (s.txns || []).find(x => x.id === inv.txnId);
+    if (!t || t.reversedBy) return { mode: 'details', why: 'Its entry in the books could not be found.' };
+  }
+  if (s.monthEnds?.[ym(inv.date)]) return { mode: 'details', why: `${ym(inv.date)} is closed, so its figures stand — change the amount with a credit note.` };
+  return { mode: 'full', why: '' };
+}
+
 // Status is a fact about the numbers, so it is computed, not stored as an opinion.
 export function docStatus(outstanding, total) {
   if (outstanding <= HALF_PAISA) return 'paid';

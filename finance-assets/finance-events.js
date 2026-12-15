@@ -29,6 +29,7 @@ import {
   PAY_METHODS, RECURRING_KINDS, recurringAcc, recurringKindLabel, regenerateSchedule, pettyRoom,
   awaitingBill, docStatus, monthPicture, liveInvoice, invoiceTotals,
   builderList, projectForCode, projectOf, projectPct, isBuilderDeal, dealInvoiceDesc,
+  invoiceEditMode, reversalLines,
 } from './finance-core.js';
 
 // ═══════ FIELD + PARTY HELPERS ═══════
@@ -2889,6 +2890,62 @@ EV.raiseinv = {
     return out;
   },
 };
+
+// ═══════ AN INVOICE CHANGED AFTER IT WAS ISSUED ═══════
+//
+// Until a payment is recorded against it, an invoice can be corrected (invoiceEditMode says
+// how far). This describes the change and writes nothing: finance-sync.js reviseInvoice()
+// commits it in one transaction, and the test harness applies the same plan in memory.
+//
+// The invoice keeps its number and its month (the number carries the month, 1126-010). One in
+// the books has its entry reversed and a corrected entry posted from the same builder a new
+// invoice uses — the ledger is never edited, so both stay on the record. The invoice keeps a
+// copy of what it said before, and the saved PDFs are dropped so a fresh one is made.
+const REVISION_KEYS = ['partyId', 'billTo', 'items', 'base', 'gstRate', 'cgst', 'sgst', 'igst', 'total',
+  'placeOfSupply', 'date', 'dueDate', 'notes', 'dealId', 'acc', 'txnId', 'pdfPath', 'uploadedPath'];
+
+export function planInvoiceRevision(inv, values, by = 'unknown') {
+  const s = S();
+  const { mode, why } = invoiceEditMode(inv, s);
+  if (!mode) throw new Error(why);
+  const before = Object.fromEntries(REVISION_KEYS.filter(k => inv[k] !== undefined && inv[k] !== null).map(k => [k, inv[k]]));
+  const revision = { at: Date.now(), by, before };
+  const cleanBill = b => (b ? Object.fromEntries(Object.entries(b).map(([k, x]) => [k, String(x ?? '').trim()])) : null);
+
+  if (mode === 'details') {
+    const billTo = cleanBill(values.billTo);
+    return {
+      mode, reversal: null, entry: null, updates: [], revision,
+      invoice: {
+        ...(billTo ? { billTo: { ...billTo, name: billTo.name || pnameOf(inv.partyId) } } : {}),
+        dueDate: values.dueDate || null, notes: String(values.notes || '').trim(),
+      },
+    };
+  }
+
+  const v = { ...values, via: 'later', acc: values.acc || inv.acc || '4020', billTo: cleanBill(values.billTo) };
+  if (ym(v.date || '') !== ym(inv.date)) {
+    throw new Error(`Keep the date in ${mlabel(ym(inv.date))} — the number ${inv.invoiceNo} belongs to that month. To bill another month, raise a new invoice.`);
+  }
+  const problems = validateEvent('raiseinv', v).filter(p => !p.warn);
+  if (problems.length) throw new Error(problems[0].msg);
+  const out = EV.raiseinv.build(v);
+  if (out.incomplete) throw new Error(out.effects[0] || 'Fill in the invoice');
+  const { paid, ...doc } = out.invoice;
+
+  if (inv.unposted) return { mode, reversal: null, entry: null, updates: out.updates || [], revision, invoice: doc };
+
+  const old = s.txns.find(t => t.id === inv.txnId);
+  revision.replacedTxn = old.id;
+  return {
+    mode, revision, updates: out.updates || [],
+    // Dated on the original's day: the month is open (invoiceEditMode checked), so the old
+    // figures leave it entirely and the corrected ones take their place.
+    reversal: { date: old.date, event: 'reverse', desc: `Revised invoice ${inv.invoiceNo} — reversal of: ${old.desc}`, lines: reversalLines(old.lines), reversalOf: old.id },
+    entry: { date: doc.date, event: 'raiseinv', desc: out.desc, lines: out.lines, meta: { invoiceId: inv.id, revisionOf: old.id } },
+    invoice: { ...doc, paid: 0, status: 'open', unposted: false, allocations: [] },
+  };
+}
 
 EV.funding = {
   title: 'Capital / director loan received', group: 'Money in', dir: 'in',

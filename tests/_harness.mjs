@@ -14,7 +14,7 @@ import {
   getState, setState, blank, defaultSettings, normalise, validate, reversalLines,
   fyOf, num, fmt, monthEndEntries, docStatus, issueNumber, matchParty,
 } from '../finance-assets/finance-core.js';
-import { EV, PARTY_FIELDS, validateEvent } from '../finance-assets/finance-events.js';
+import { EV, PARTY_FIELDS, validateEvent, planInvoiceRevision } from '../finance-assets/finance-events.js';
 
 // ═══════ TINY TEST RUNNER ═══════
 
@@ -294,6 +294,41 @@ export function reverse(txnId) {
     }
   }
   return rid;
+}
+
+// Mirrors finance-sync.js reviseInvoice(): the plan from finance-events.js, applied — the
+// reversal and the corrected entry when the invoice is in the books, the client's billing
+// details, and the invoice with what it said before.
+export function revise(invoiceId, values) {
+  const s = getState();
+  const inv = s.invoices.find(i => i.id === invoiceId);
+  const plan = planInvoiceRevision(inv, { ...values, party: resolveParty(values.party) }, 'test');
+  const extra = {};
+  const post = (t) => {
+    const lines = normalise(t.lines);
+    validate({ ...t, lines });
+    const id = nid('TX');
+    s.txns.push({
+      id, no: ++txnNo, ...t, lines,
+      totals: { dr: r2(lines.reduce((a, l) => a + num(l.dr), 0)), cr: r2(lines.reduce((a, l) => a + num(l.cr), 0)) },
+      meta: t.meta || {}, attachments: [], auto: false, fy: fyOf(t.date, s.settings.fyStartMonth), createdBy: 'test', createdAt: Date.now(),
+    });
+    return id;
+  };
+  if (plan.entry) {
+    const rid = post(plan.reversal);
+    s.txns.find(t => t.id === plan.reversal.reversalOf).reversedBy = rid;
+    extra.txnId = post(plan.entry);
+    plan.revision.reversalTxn = rid;
+  }
+  for (const u of plan.updates) {
+    const target = s[COLL_KEY[u.coll]].find(x => x.id === u.id);
+    if (target) applyUpdate(target, u.data);
+  }
+  Object.assign(inv, plan.invoice, extra, {
+    revisions: [...(inv.revisions || []), plan.revision], revisedAt: plan.revision.at, pdfPath: null, uploadedPath: null,
+  });
+  return plan;
 }
 
 export function runMonthEnd(month) {

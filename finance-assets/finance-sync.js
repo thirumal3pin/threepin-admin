@@ -45,10 +45,10 @@ import {
   ACCOUNTS, getState, setState, blank, defaultSettings,
   validate, normalise, reversalLines, fyOf, today, ym, num,
   monthEndEntries, billOutstanding, invoiceOutstanding, docStatus,
-  issueNumber, duplicateNumbers, isUndone, matchParty,
+  issueNumber, duplicateNumbers, isUndone, matchParty, invoiceEditMode,
 } from './finance-core.js';
 import { validateEvent } from './finance-events.js';
-import { EV, PARTY_FIELDS } from './finance-events.js';
+import { EV, PARTY_FIELDS, planInvoiceRevision } from './finance-events.js';
 import * as CACHE from './finance-cache.js';
 import { leadViews } from '../shared-assets/lead-views-client.js';
 import { quietWhenAway } from '../shared-assets/quiet-when-away.js';
@@ -1320,6 +1320,65 @@ export async function detachInvoice(invoiceId) {
     b.update(ref('invoices', invoiceId), { unposted: true, status: 'unposted', txnId: null, linkedEntry: false, paid: null });
     log('invoices', invoiceId);
   });
+}
+
+// An invoice corrected after it was issued, while nothing is paid against it — planned by
+// finance-events.js planInvoiceRevision() and written here in one transaction: the reversal
+// and the corrected entry (when it is in the books), the client's billing details, and the
+// invoice itself with what it said before. It keeps its number. The plan is checked again
+// against the live document, so a payment recorded on another phone a moment ago wins.
+export async function reviseInvoice(invoiceId, values) {
+  await whenReady();
+  const inv = getState().invoices.find(i => i.id === invoiceId);
+  const newParties = [];
+  let plan;
+  try {
+    plan = planInvoiceRevision(inv, { ...values, party: resolveParty(values.party, newParties) }, currentUser?.email || 'unknown');
+    if (plan.entry) validate({ ...plan.entry, lines: normalise(plan.entry.lines) });
+  } catch (e) { clearPendingParties(newParties, false); throw e; }
+
+  return runTransaction(db, async tx => {
+    const { nos, patch } = await reserveNumbers(tx, plan.entry ? 2 : 0);
+    const snap = await tx.get(ref('invoices', invoiceId));
+    if (!snap.exists()) throw new Error('Invoice not found');
+    const cur = { id: invoiceId, ...snap.data() };
+    const live = invoiceEditMode(cur, getState());
+    if (!live.mode || (plan.mode === 'full' && live.mode !== 'full')) throw new Error(live.why || 'This invoice can no longer be changed');
+    if (plan.entry && cur.txnId !== plan.revision.replacedTxn) throw new Error('This invoice was changed on another device — open it again');
+
+    for (const p of newParties) {
+      if (p.link) tx.set(p.ref, p.record, { merge: true }); else tx.set(p.ref, p.record);
+      logChange(tx, 'parties', p.ref.id);
+    }
+    const extra = {};
+    if (plan.entry) {
+      const rref = doc(col('txns'));
+      tx.set(rref, stamp(plan.reversal, nos[0]));
+      logChange(tx, 'txns', rref.id);
+      tx.update(ref('txns', plan.reversal.reversalOf), { reversedBy: rref.id });
+      logChange(tx, 'txns', plan.reversal.reversalOf);
+      const nref = doc(col('txns'));
+      tx.set(nref, stamp(plan.entry, nos[1]));
+      logChange(tx, 'txns', nref.id);
+      extra.txnId = nref.id;
+      plan.revision.reversalTxn = rref.id;
+    }
+    for (const u of plan.updates) {
+      tx.update(ref(u.coll, u.id), u.data);
+      logChange(tx, u.coll, u.id);
+    }
+    tx.update(ref('invoices', invoiceId), {
+      ...plan.invoice, ...extra,
+      revisions: [...(cur.revisions || []), plan.revision], revisedAt: plan.revision.at,
+      pdfPath: null, uploadedPath: null,
+    });
+    logChange(tx, 'invoices', invoiceId);
+    if (Object.keys(patch).length) tx.set(root(), patch, { merge: true });
+    return { invoiceId, invoiceNo: cur.invoiceNo, mode: plan.mode, reposted: !!plan.entry };
+  }).then(
+    async r => { clearPendingParties(newParties, true); await pullNow(); return r; },
+    e => { clearPendingParties(newParties, false); throw e; },
+  );
 }
 
 // The deal an invoice belongs to can be set or changed at any time. It is a label on the

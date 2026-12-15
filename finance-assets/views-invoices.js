@@ -11,6 +11,7 @@
 import {
   fmt, esc, num, today, getState, bal, pname, dname, deal,
   invoiceOutstanding, duplicateNumbers, invoiceTotals, netOfGst, withGst, issueNumber, A, invoiceServices, knownClient, KNOWN_CLIENTS,
+  invoiceEditMode,
 } from './finance-core.js';
 import { empty, note, tag, table, toast, modal, closeModal, dueCell, confirmDialog, picker } from './ui.js';
 import { invoiceModel, downloadInvoice, shareInvoice, renderInvoicePdf } from './finance-invoice.js';
@@ -151,6 +152,7 @@ export function renderInvoices() {
             ${paymentsFor(inv)}</td>
           <td class="n nowrap">
             ${renumber.has(inv.id) ? `<button class="btn sm" type="button" onclick="finInvoices.renumber('${esc(inv.id)}')">New number</button>` : ''}
+            ${invoiceEditMode(inv, s).mode ? `<button class="btn ghost sm" type="button" onclick="finInvoices.edit('${esc(inv.id)}')">Edit</button>` : ''}
             <button class="btn ghost sm" type="button" onclick="finInvoices.view('${esc(inv.id)}')">View PDF</button>
             <button class="btn ghost sm" type="button" onclick="finInvoices.share('${esc(inv.id)}')">Share</button>
             <button class="btn ghost sm" type="button" onclick="finInvoices.manage('${esc(inv.id)}')">Manage</button>
@@ -220,8 +222,12 @@ function totalsHtml() {
 function editorBody() {
   const s = getState();
   const deals = [...s.deals].sort((a, b) => String(a.nickname || '').localeCompare(String(b.nickname || '')));
+  // Editing an issued invoice: 'full' shows everything; 'details' only the billed-to box, the
+  // due date and the note — the figures belong to the deal or entry behind it.
+  const details = ed.edit?.mode === 'details';
   return `
-    <div class="field"><label>Client</label><div id="edParty"></div>
+    ${ed.edit ? note(editNote(), 'info') : ''}
+    <div class="field" ${details ? 'hidden' : ''}><label>Client</label><div id="edParty"></div>
       <div class="hint">Pick a client, or type a new name and add it.</div></div>
     <fieldset class="billto" id="edBill" ${ed.party ? '' : 'hidden'}>
       <legend>Billed to — as it will print</legend>
@@ -235,14 +241,16 @@ function editorBody() {
         <div class="field"><label for="ed_phone">Phone</label><input type="text" id="ed_phone" data-b="phone" value="${esc(ed.billTo.phone)}"></div>
         <div class="field"><label for="ed_email">Email</label><input type="email" id="ed_email" data-b="email" value="${esc(ed.billTo.email)}"></div>
       </div>
-      <div class="hint">Changes are saved to the client, so the next invoice starts filled in. An invoice already issued keeps what it printed.</div>
+      <div class="hint">Changes are saved to the client, so the next invoice starts filled in.${ed.edit ? '' : ' An invoice already issued keeps what it printed.'}</div>
     </fieldset>
 
     <div class="row2">
-      <div class="field"><label for="ed_date">Invoice date</label><input type="date" id="ed_date" value="${esc(ed.date)}"></div>
+      <div class="field" ${details ? 'hidden' : ''}><label for="ed_date">Invoice date</label><input type="date" id="ed_date" value="${esc(ed.date)}" ${ed.edit ? `min="${esc(ed.edit.month)}-01" max="${esc(ed.edit.last)}"` : ''}>
+        ${ed.edit ? `<div class="hint">Within ${esc(ed.edit.monthLabel)} — the number ${esc(ed.edit.no)} belongs to it.</div>` : ''}</div>
       <div class="field"><label for="ed_due">Payment due by <span class="faint">(optional)</span></label><input type="date" id="ed_due" value="${esc(ed.dueDate)}"></div>
     </div>
 
+    <div ${details ? 'hidden' : ''}>
     <div class="tbl-wrap invlines"><table>
       <thead><tr><th>No.</th><th>Service</th><th>Description</th><th>SAC <span class="faint">(optional)</span></th><th class="n">Before GST</th><th class="n">With GST</th><th></th></tr></thead>
       <tbody id="edLines">${linesHtml()}</tbody>
@@ -259,17 +267,17 @@ function editorBody() {
     <div id="edTotals">${totalsHtml()}</div>
 
     <div class="row2" style="margin-top:16px">
-      <div class="field"><label for="ed_books">In the books</label>
+      ${ed.edit ? '' : `<div class="field"><label for="ed_books">In the books</label>
         <select id="ed_books">
           <option value="yes" ${ed.record === 'yes' ? 'selected' : ''}>Record the income now</option>
           <option value="no" ${ed.record === 'no' ? 'selected' : ''}>Document only — record or attach later</option>
-        </select></div>
+        </select></div>`}
       <div class="field"><label for="ed_deal">Deal <span class="faint">(optional)</span></label>
         <select id="ed_deal"><option value="">— none —</option>
           ${deals.map(d => `<option value="${esc(d.id)}" ${ed.dealId === d.id ? 'selected' : ''}>${esc(d.nickname || d.propertyName || d.id)}</option>`).join('')}
         </select><div class="hint">Can be set or changed later.</div></div>
     </div>
-    <div class="row2" id="edPost" ${ed.record === 'yes' ? '' : 'hidden'}>
+    <div class="row2" id="edPost" ${ed.record === 'yes' && !ed.edit ? '' : 'hidden'}>
       <div class="field"><label for="ed_acc">Income head</label>
         <select id="ed_acc">${INVOICE_ACCS.map(c => `<option value="${c}" ${ed.acc === c ? 'selected' : ''}>${c} · ${esc(A[c]?.name || c)}</option>`).join('')}</select></div>
       <div class="field"><label for="ed_via">Received</label>
@@ -279,9 +287,22 @@ function editorBody() {
           <option value="1010" ${ed.via === '1010' ? 'selected' : ''}>Now — into Petty cash</option>
         </select></div>
     </div>
+    </div>
     <div class="field"><label for="ed_notes">Note on the invoice <span class="faint">(optional)</span></label>
       <input type="text" id="ed_notes" value="${esc(ed.notes)}" placeholder="e.g. Payment within 15 days"></div>
     <div id="edProblems"></div>`;
+}
+
+// What saving an edit does, said before it is done.
+function editNote() {
+  const e = ed.edit;
+  if (e.mode === 'details') {
+    return `<b>${esc(e.no)}</b> keeps its amount — ${esc(e.why)} You can change who it is billed to, the due date and the note. A fresh PDF is saved.`;
+  }
+  return `<b>${esc(e.no)}</b> keeps its number. ${e.posted
+    ? 'It is in the books, so its entry is reversed and a corrected one posted — income, GST and what the client owes follow the change. Both entries stay on the record.'
+    : 'It is a document only, so nothing in the books changes.'}
+    A fresh PDF is saved. If this invoice is already in a GST return you have filed, correct it in your next return too.`;
 }
 
 function fillBillTo(p) {
@@ -309,7 +330,7 @@ function redrawTotals() {
   document.getElementById('edTotals').innerHTML = totalsHtml();
   const no = issueNumber(getState().settings, 'invoice', getState().invoices, ed.date).no;
   const btn = document.getElementById('edIssue');
-  if (btn) btn.textContent = `Issue ${no}`;
+  if (btn) btn.textContent = ed.edit ? 'Save changes' : `Issue ${no}`;
 }
 
 function redrawLines() {
@@ -433,7 +454,7 @@ function openEditor(preset = {}) {
     ...preset,
   };
   modal({
-    title: 'New invoice',
+    title: ed.edit ? `Edit ${ed.edit.no}` : 'New invoice',
     body: editorBody(),
     foot: `<button class="btn ghost" type="button" onclick="finInvoices.preview()">Preview PDF</button>
       <div class="spacer"></div>
@@ -444,7 +465,32 @@ function openEditor(preset = {}) {
   document.querySelector('#ov .modal')?.classList.add('wide');
   mountEditor();
   // Opened for a client (the Invoice button on their row): their billing details, filled.
-  if (typeof ed.party === 'string') fillBillTo(getState().parties.find(p => p.id === ed.party));
+  if (typeof ed.party === 'string' && !ed.edit) fillBillTo(getState().parties.find(p => p.id === ed.party));
+}
+
+// The editor, filled from an invoice already issued.
+function openEdit(id) {
+  const s = getState();
+  const inv = s.invoices.find(i => i.id === id);
+  const { mode, why } = invoiceEditMode(inv, s);
+  if (!mode) { toast(why); return; }
+  const p = s.parties.find(x => x.id === inv.partyId) || {};
+  const bt = inv.billTo || {};
+  const rate = num(inv.gstRate);
+  const items = inv.items?.length ? inv.items : [{ desc: inv.desc || '', sac: inv.sac || '', amt: inv.base }];
+  const billTo = { name: bt.name || p.name || pname(inv.partyId) };
+  for (const [k] of BILL_KEYS) billTo[k] = String(bt[k] ?? p[k] ?? '');
+  const month = String(inv.date || '').slice(0, 7);
+  openEditor({
+    edit: { id, no: inv.invoiceNo, mode, why, posted: !inv.unposted, month,
+      last: `${month}-${String(new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate()).padStart(2, '0')}`,
+      monthLabel: new Date(month + '-01T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' }) },
+    party: inv.partyId, billTo,
+    date: inv.date, dueDate: inv.dueDate || '', gstRate: rate,
+    placeOfSupply: inv.placeOfSupply || '', posTouched: !!inv.placeOfSupply && inv.placeOfSupply !== (billTo.state || home()),
+    lines: items.map(i => ({ desc: i.desc || '', sac: i.sac || '', amt: String(num(i.amt)), gross: String(withGst(i.amt, rate)), lead: 'amt', svc: '' })),
+    acc: inv.acc || '4020', dealId: inv.dealId || '', notes: inv.notes || '', record: inv.unposted ? 'no' : 'yes',
+  });
 }
 
 // The PDF is generated the moment an invoice is issued and filed against it (Drive or Storage,
@@ -494,6 +540,18 @@ function manageBody(inv) {
       ${deals.map(d => `<option value="${esc(d.id)}" ${inv.dealId === d.id ? 'selected' : ''}>${esc(d.nickname || d.propertyName || d.id)}</option>`).join('')}
     </select><div class="hint">A label on the invoice. An entry already posted keeps its own lines.</div></div>
     <div class="actions"><button class="btn" type="button" onclick="finInvoices.setDeal('${esc(inv.id)}')">Save deal</button></div>`}
+
+    ${cn ? '' : (() => {
+    const em = invoiceEditMode(inv, s);
+    const hist = (inv.revisions || []).slice().reverse().map(r => `<div class="docrow"><span class="small">${esc(new Date(r.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</span>
+        <span class="small">${esc(String(r.by || '').split('@')[0])}</span>
+        <span class="small">was ${fmt(r.before?.total)} to ${esc(r.before?.billTo?.name || pname(r.before?.partyId))}</span></div>`).join('');
+    return `<h3>Change it</h3>
+      ${em.mode ? `<p class="small">${em.mode === 'full' ? 'Nothing is paid against it yet, so the client, address, lines and amounts can all change. It keeps its number.' : esc(em.why) + ' Who it is billed to, the due date and the note can change.'}</p>
+        <div class="actions"><button class="btn" type="button" onclick="fin.closeModal();finInvoices.edit('${esc(inv.id)}')">Edit invoice</button></div>`
+        : `<p class="small">${esc(em.why)}</p>`}
+      ${hist ? `<details class="journal"><summary class="small">Changed ${inv.revisions.length} time${inv.revisions.length === 1 ? '' : 's'}</summary>${hist}</details>` : ''}`;
+  })()}
 
     <h3>PDF</h3>
     <p class="small">${inv.pdfPath ? `Saved copy: <a href="${esc(inv.pdfPath)}" target="_blank" rel="noopener">open</a>.` : 'No saved copy yet.'}
@@ -559,8 +617,14 @@ if (typeof window !== 'undefined') {
       const t = invoiceTotals(v.items, v.gstRate, v.placeOfSupply);
       const s = getState();
       try {
+        // An edit of the billing details only previews the invoice as it stands, with them.
+        const orig = ed.edit ? s.invoices.find(i => i.id === ed.edit.id) : null;
+        if (orig && ed.edit.mode === 'details') {
+          await downloadInvoice(modelFor({ ...orig, billTo: v.billTo, dueDate: v.dueDate, notes: v.notes }));
+          return;
+        }
         await downloadInvoice(invoiceModel({
-          invoice: { kind: 'direct', ...v, items: t.items, base: t.base, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total, partyId: typeof v.party === 'string' ? v.party : null },
+          invoice: { kind: 'direct', ...v, items: t.items, base: t.base, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total, partyId: typeof v.party === 'string' ? v.party : null, invoiceNo: ed.edit?.no },
           party: typeof v.party === 'string' ? s.parties.find(p => p.id === v.party) : { name: v.billTo.name },
           deal: v.dealId ? deal(v.dealId) : null,
           settings: s.settings,
@@ -570,6 +634,7 @@ if (typeof window !== 'undefined') {
 
     async issue() {
       if (!ed || ed.busy) return;
+      if (ed.edit) return window.finInvoices.saveEdit();
       const v = edValues();
       const problems = validateEvent('raiseinv', v).filter(p => !p.warn);
       const box = document.getElementById('edProblems');
@@ -595,6 +660,40 @@ if (typeof window !== 'undefined') {
         if (ed) ed.busy = false;
         if (btn) { btn.disabled = false; redrawTotals(); }
         box.innerHTML = `<div class="ferr err">${esc(e.message || 'Could not issue the invoice')}</div>`;
+      }
+    },
+
+    edit(id) { openEdit(id); },
+
+    // Saves an edit: the invoice keeps its number; one in the books has its entry replaced.
+    async saveEdit() {
+      if (!ed?.edit || ed.busy) return;
+      const v = edValues();
+      const box = document.getElementById('edProblems');
+      const problems = ed.edit.mode === 'full' ? validateEvent('raiseinv', v).filter(p => !p.warn) : [];
+      if (problems.length) {
+        box.innerHTML = problems.map(p => `<div class="ferr err" style="margin-bottom:8px">${esc(p.msg)}</div>`).join('');
+        return;
+      }
+      box.innerHTML = '';
+      ed.busy = true;
+      const btn = document.getElementById('edIssue');
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+      const { id, no } = ed.edit;
+      try {
+        const r = await SY.reviseInvoice(id, v);
+        closeModal();
+        toast(`${no} changed${r.reposted ? ' and its entry corrected' : ''} — saving its PDF…`);
+        try {
+          await storePdf(id);
+          toast(`${no} changed and its new PDF saved`, { label: 'View', run: () => window.finInvoices.view(id) });
+        } catch (e) {
+          toast(`${no} changed, but the PDF could not be saved: ${e.message || 'try Manage → Save PDF'}`);
+        }
+      } catch (e) {
+        if (ed) ed.busy = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'Save changes'; }
+        box.innerHTML = `<div class="ferr err">${esc(e.message || 'Could not save the changes')}</div>`;
       }
     },
 

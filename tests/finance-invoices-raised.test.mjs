@@ -11,10 +11,11 @@ import {
   getState, num, bal, openInvoices, sideInvoiced, gstr1Rows, liveInvoice,
   invoiceTotals, netOfGst, withGst, issueNumber, expandPrefix, highestIssued, counterPatch,
   invoiceServices, DEFAULT_INVOICE_SERVICES, PL_GROUPS, A, presetPatch, COMPANY_PRESET, knownClient, clientPatch, knownClientsTodo,
+  invoiceEditMode,
 } from '../finance-assets/finance-core.js';
 import { EV, validateEvent } from '../finance-assets/finance-events.js';
 import { invoiceModel } from '../finance-assets/finance-invoice.js';
-import { check, eq, near, section, report, fresh, save, party } from './_harness.mjs';
+import { check, eq, near, section, report, fresh, save, party, revise, refuses } from './_harness.mjs';
 
 console.log('3 PIN Realty — invoices raised on their own');
 
@@ -178,6 +179,63 @@ section('The form refuses what would make a wrong invoice');
   bad({ party: ssb, items: [{ desc: '', amt: 10 }] }, /needs a description/, 'An amount with no description');
   bad({ party: ssb, items: [{ desc: 'x', amt: 10 }], gstRate: 7 }, /check the rate/, 'A GST rate that does not exist');
   bad({ party: ssb, items: [{ desc: 'x', amt: 10 }], billTo: { gstin: '123' } }, /15 characters/, 'A short GSTIN');
+}
+
+section('An issued invoice can be edited until a payment is recorded — it keeps its number');
+{
+  save('raiseinv', { ...values, party: ssb, date: '2026-12-03', items: [{ desc: 'Marketing', amt: 45000 }] });
+  const inv = s.invoices.at(-1);
+  const no = inv.invoiceNo, oldTxn = inv.txnId, counter = s.settings.nextInvoiceNo;
+  const owed0 = bal('1100', { party: ssb }), income0 = bal('4020'), gst0 = bal('2200') + bal('2201');
+  check('Unpaid and raised here: everything can change', invoiceEditMode(inv).mode === 'full', JSON.stringify(invoiceEditMode(inv)));
+
+  const edit = { party: ssb, date: '2026-12-05', dueDate: '2026-12-20', gstRate: 18, placeOfSupply: 'Tamil Nadu', acc: '4020', notes: 'Revised',
+    items: [{ desc: 'Marketing and ads', amt: 50000 }], billTo: { ...billTo, address: 'Plot 9, New Street, Chennai 600001' } };
+  revise(inv.id, edit);
+  eq('The new total', inv.total, 59000);
+  check('…the same number', inv.invoiceNo === no, inv.invoiceNo);
+  eq('…and no number was used up', s.settings.nextInvoiceNo, counter);
+  check('The new address prints', inv.billTo.address === 'Plot 9, New Street, Chennai 600001');
+  check('The old entry is reversed, not edited', s.txns.find(t => t.id === oldTxn).reversedBy && s.txns.find(t => t.id === oldTxn).lines.some(l => l.acc === '4020' && num(l.cr) === 45000));
+  check('…and the invoice points at a corrected entry', inv.txnId && inv.txnId !== oldTxn && s.txns.some(t => t.id === inv.txnId && !t.reversedBy));
+  eq('The client owes the new total', bal('1100', { party: ssb }) - owed0, 59000 - 53100);
+  eq('Income follows the change', bal('4020') - income0, 5000);
+  eq('GST follows the change', bal('2200') + bal('2201') - gst0, 900);
+  check('It remembers what it said before', inv.revisions?.length === 1 && inv.revisions[0].before.total === 53100 && inv.revisions[0].before.txnId === oldTxn);
+  check('…and is still open, owed in full', openInvoices(ssb).some(i => i.id === inv.id && num(i.paid) === 0));
+  check('The address is saved onto the client too', s.parties.find(x => x.id === ssb).address === 'Plot 9, New Street, Chennai 600001');
+
+  revise(inv.id, { ...edit, party: { __new: true, name: 'Pearl Construction Chennai', type: 'client' }, billTo: { name: 'Pearl Construction Chennai', address: 'Medavakkam', state: 'Tamil Nadu' } });
+  const pearl = party('Pearl Construction Chennai');
+  check('A different client', inv.partyId === pearl && inv.billTo.name === 'Pearl Construction Chennai');
+  eq('…the first client no longer owes it', bal('1100', { party: ssb }), owed0 - 53100);
+  eq('…the new one does', bal('1100', { party: pearl }), 59000);
+  eq('Two changes, two copies of before', inv.revisions.length, 2);
+
+  refuses('The date cannot leave the invoice\'s month — the number carries it', () => revise(inv.id, { ...edit, party: pearl, date: '2027-01-02' }), 'Keep the date in');
+  check('A payment recorded locks it', invoiceEditMode({ ...inv, paid: 1000, allocations: [{ amt: 1000 }] }).mode === null);
+  check('…unless that payment was reversed', invoiceEditMode({ ...inv, paid: 0, allocations: [{ amt: 1000 }, { amt: -1000 }] }).mode === 'full');
+  s.monthEnds['2026-12'] = { ranAt: 1 };
+  check('In a closed month only the billing details can change', invoiceEditMode(inv).mode === 'details');
+  delete s.monthEnds['2026-12'];
+}
+{
+  const out = EV.raiseinv.build({ ...values, party: ssb, date: '2026-12-08', items: [{ desc: 'Draft', amt: 10000 }] });
+  const { paid, ...docData } = out.invoice;
+  s.invoices.push({ ...docData, id: 'DOC9', invoiceNo: '1226-099', unposted: true, status: 'unposted', allocations: [] });
+  const n = s.txns.length;
+  revise('DOC9', { party: ssb, date: '2026-12-09', gstRate: 18, acc: '4020', items: [{ desc: 'Draft, corrected', amt: 12000 }], billTo });
+  const d = s.invoices.find(i => i.id === 'DOC9');
+  check('A document-only invoice is rewritten and stays out of the books', d.unposted && d.total === 14160 && s.txns.length === n, JSON.stringify({ u: d.unposted, t: d.total }));
+}
+{
+  s.invoices.push({ id: 'BRK1', kind: 'brokerage', partyId: ssb, invoiceNo: '3PIN/26-27/050', date: '2026-12-01', total: 118000, base: 100000, paid: 0, status: 'open', allocations: [] });
+  check('A deal\'s invoice: billing details only', invoiceEditMode(s.invoices.at(-1)).mode === 'details');
+  revise('BRK1', { billTo: { name: 'SSB', address: 'Corrected address' }, dueDate: '2026-12-31', notes: '', items: [{ desc: 'ignored', amt: 1 }] });
+  const b = s.invoices.find(i => i.id === 'BRK1');
+  check('…its address changes, its amount does not', b.billTo.address === 'Corrected address' && b.total === 118000);
+  check('A credit note cannot be edited', invoiceEditMode({ kind: 'creditnote' }).mode === null);
+  check('A reversed invoice cannot be edited', invoiceEditMode({ kind: 'direct', status: 'void' }).mode === null);
 }
 
 report();
