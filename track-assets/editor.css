@@ -1,0 +1,230 @@
+/* ═══════ EDITOR VIEW — the look (Shoot & Media → Editor) ═══════
+   Loaded last on propertytrack.html, after the shared theme, and scoped to the Editor's own blocks
+   (.ed-wrap, the Editor's columns and cards, the card's editor page). Removing this file and its <link>
+   gives back the earlier look; nothing in it changes what a button does.
+
+   What it is for, in the order an editor reads the page:
+     1. One bar: who, what to look at, the day's count (late, due today, V/O), columns or list.
+     2. The editors in one row: who is editing what, and for how long.
+     3. On a phone, a strip of the columns with their counts — one tap to a column.
+     4. Columns with a one-line head (name, late, count), and cards that say: which property, which
+        outlet, the next deadline, who has it, and the ONE next step (the rest under "⋯").
+   Colours come from the theme's tokens (light-dark()), so dark mode follows. */
+
+.ed-nw { white-space: nowrap; }
+.ed-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ed-i { display: inline-block; inline-size: 14px; margin-inline-end: 5px; text-align: center; font-size: 11.5px; color: var(--ink4); }
+
+/* ── 1. The bar ── */
+.ed-wrap { gap: 10px; }
+.ed-bar { gap: 8px 10px; }
+.ed-bar .ed-layout { margin-inline-start: auto; }
+.ed-sum { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--ink3); }
+.ed-sum .ed-sn b { color: var(--ink); }
+.ed-sb { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+.ed-sb.bad { background: var(--red-bg); color: var(--red); }
+.ed-sb.hot { background: var(--amber-bg); color: var(--amber); }
+.ed-sum .tk-link.ed-vo-n { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700;
+  color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-line); text-decoration: none; cursor: pointer; }
+.ed-sum .tk-link.ed-vo-n:hover { border-color: var(--amber); }
+.ed-layout .tk-sbtn { display: inline-flex; align-items: center; gap: 6px; }
+/* The selected half of a switch must read as selected in dark mode too. */
+.ed-layout .tk-sbtn.on { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--border2), var(--shadow, 0 1px 2px var(--shadow-c)); }
+
+/* ── 2. The editors, one row ── */
+.ed-track { margin: 0 var(--pad, 18px); padding: 0; background: none; border: 0; border-radius: 0; }
+.ed-track-none { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ed-track-k { flex: none; align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink4); padding-inline-end: 2px; }
+.ed-tiles { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding: 2px; align-items: stretch; }
+.ed-tile { flex: 0 0 auto; inline-size: 264px; gap: 2px; padding: 8px 12px; background: var(--card); border-radius: var(--r2); }
+.ed-tile.on { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-line); }
+.ed-tn { inline-size: 100%; }
+.ed-ton { margin-inline-start: auto; font-size: 10.5px; color: var(--brand-ink); }
+.ed-tsince { font-weight: 700; }
+.ed-twhat { color: var(--ink2); }
+.ed-tile.live .ed-twhat { color: inherit; }
+.ed-past { background: var(--card); border: 1px solid var(--border); border-radius: var(--r3); padding: 10px 14px; margin-top: 8px; border-top-style: solid; }
+
+/* ── 3. The column strip (phones) ── */
+.ed-jump { display: none; }
+
+/* ── 4. Columns ── */
+.ed-board { gap: 10px; }
+.ed-board .tk-col { flex: 1 1 236px; min-width: 214px; padding: 8px; border-radius: var(--r3); }
+.ed-board .tk-col-hdr { padding: 4px 4px 8px; }
+.ed-board .tk-col-head { justify-content: space-between; gap: 6px; min-width: 0; }
+.ed-board .tk-col-title { font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-board .tk-col-counts { white-space: nowrap; }
+.ed-board .tk-col-counts { flex: none; display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.ed-board .tk-col-rule { margin: 2px 0 0; min-height: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-board .tk-col-body { gap: 8px; }
+/* An empty column is a narrow rail (it opens wide while a card is dragged, so it still takes a drop). */
+.ed-board .tk-col.ed-empty { flex: 0 0 40px; min-width: 40px; width: 40px; padding: 12px 2px; }
+.ed-board .ed-empty .tk-col-counts { display: none; }
+.ed-board .ed-empty .tk-col-head { justify-content: center; }
+.tk-dragging .ed-board .ed-empty .tk-col-counts { display: inline-flex; }
+/* More columns off to the side: the board's edge fades, so it is plain there is more to scroll to. */
+.ed-board.ed-more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); }
+.ed-board.ed-more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
+.ed-board.ed-more-l.ed-more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 44px), transparent); }
+/* Cards stand off their column in dark mode too. */
+.ed-board .tk-col { background: light-dark(var(--bg2), #12161C); }
+.ed-board .ed-card { background: var(--card); border-color: light-dark(var(--border), #2A313B); }
+
+/* ── The card ── */
+.ed-card { gap: 6px; padding: 10px 11px 10px 12px; }
+.ed-top { flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; min-height: 22px; }
+.ed-top .tk-code:not(.none):not(.ser), .ed-lc-prop .tk-code:not(.none):not(.ser) { flex: none; padding: 0; border: 0; background: none; font: 600 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; color: var(--ink3); }
+.ed-top .ed-due { margin-inline-start: 0; }
+.ed-due { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; }
+.ed-due .ed-i { inline-size: auto; margin: 0; font-size: 10px; color: inherit; }
+.ed-due.warn { background: var(--amber-bg); color: var(--amber); }
+.ed-due.hot { background: var(--amber-bg); color: var(--amber); font-weight: 700; box-shadow: inset 0 0 0 1px var(--amber-line); }
+.ed-due.bad { background: light-dark(#C62828, #DC2626); color: #fff; font-weight: 700; }
+.ed-name { font-size: 14px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-wrap: pretty; }
+.ed-card .tk-ref { font-size: 11px; color: var(--ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.ed-cutname { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.ed-line { font-size: 12.5px; color: var(--ink2); line-height: 1.45; }
+.ed-line b { color: var(--ink); font-weight: 600; }
+.ed-warn { display: inline-flex; align-items: baseline; color: var(--amber); font-weight: 600; }
+.ed-warn .ed-i { color: inherit; }
+.ed-toplan { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ed-tp { white-space: nowrap; }
+.ed-dates { font-size: 11.5px; color: var(--ink3); }
+.ed-checks { gap: 4px 12px; font-size: 11.5px; }
+.ed-ck i { margin-inline-end: 4px; font-size: 11px; }
+.ed-ck:not(.ok):not(.bad) { color: var(--ink4); }
+.ed-live { display: inline-flex; align-items: center; gap: 6px; }
+.ed-live-dot { display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--green); flex: none; }
+.ed-lp.live, .sh-p.live { display: inline-flex; align-items: center; gap: 6px; }
+/* Button weights: solid orange only for the editing itself; soft for the step that moves the card on;
+   plain for a link elsewhere. */
+.ed-acts .tk-btn.ed-soft { background: var(--brand-soft); color: var(--brand-ink); border: 1px solid var(--brand-line); }
+.ed-acts .tk-btn.ed-soft:hover { border-color: var(--brand); }
+.ed-acts .tk-btn.ed-out { background: var(--card); color: var(--ink2); border: 1px solid var(--border2); }
+.ed-acts .tk-btn.ed-out:hover { color: var(--ink); border-color: var(--ink3); }
+/* One row of buttons: the next step takes the width, "⋯" holds the rest. */
+.ed-acts { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ed-acts .ed-go { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.ed-acts .ed-go .ed-i { inline-size: auto; margin: 0; color: inherit; font-size: 11px; }
+.ed-acts > .ed-warn { flex: 1 1 auto; font-size: 12px; }
+.ed-acts .ed-more { flex: none; margin-inline-start: auto; inline-size: 34px; min-height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+/* The card that just moved (Start editing, Edit done, a plan) shows where it went. */
+.ed-card.ed-flash { animation: edFlash 1.5s ease-out; }
+@keyframes edFlash { 0%, 45% { box-shadow: 0 0 0 3px var(--brand-line), var(--shadow-md, none); border-color: var(--brand); } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .ed-card.ed-flash { animation: none; outline: 2px solid var(--brand); outline-offset: 1px; } }
+
+/* The "⋯" menu: the card's own steps above the columns it can move to. */
+.tk-move-i.tk-move-a { grid-template-columns: 18px 1fr; }
+.tk-move-i.tk-move-a .tk-move-ai { grid-column: 1; grid-row: 1; color: var(--ink3); font-size: 12px; text-align: center; }
+.tk-move-i.tk-move-a .tk-move-l { grid-column: 2; grid-row: 1; font-weight: 600; }
+.tk-move-h.tk-move-sep { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+
+/* ── The list ── */
+.ed-lr { padding-block: 9px; align-items: center; }
+.ed-lh { align-items: end; }
+.ed-lrow .ed-lc { align-self: start; }
+.ed-lc-prop { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 3px; }
+.ed-lc-prop b { min-width: 0; text-wrap: pretty; }
+.ed-lr:not(.ed-lf) { column-gap: 16px; }
+@media (min-width: 981px) {
+  /* Status wide enough for "Planned to edit / post" on one line. */
+  .ed-lr { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(158px, 1.1fr) minmax(0, .9fr) minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, .7fr); }
+}
+.ed-lf-c select, .ed-lf-c input { min-height: 28px; padding-block: 3px; }
+.ed-lc-prop .tk-code { flex: none; }
+.ed-lc .ed-due { white-space: nowrap; }
+.ed-lstage { white-space: nowrap; }
+.ed-lc .tk-muted { color: var(--ink4); }
+.ed-lf-c select:not(.on), .ed-lf-c input:not(.on) { border-color: transparent; background: var(--card); }
+.ed-lf-c select:hover, .ed-lf-c input:hover, .ed-lf-c select:focus-visible, .ed-lf-c input:focus-visible { border-color: var(--border2); }
+
+/* ── The card's editor page: the section's status, then its details on their own line ── */
+.tk-cut-m { display: block; color: var(--ink3); font-size: 12px; }
+
+/* ── Touch screens: buttons big enough for a thumb ── */
+@media (pointer: coarse) {
+  .ed-wrap .tk-btn.sm, .ed-wrap .tk-sbtn, .ed-wrap .tk-vo-ask, .ed-wrap .tk-vo-done, .ed-wrap .tk-dd select { min-height: 40px; }
+  .ed-acts .ed-more { inline-size: 44px; min-height: 40px; }
+  .ed-sum .tk-link.ed-vo-n { min-height: 36px; }
+  .ed-tile { min-height: 48px; }
+}
+
+/* ── Phones ── */
+@media (max-width: 760px) {
+  .ed-bar { padding: 0 12px; gap: 8px; }
+  .ed-bar .tk-dd { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .ed-bar .ed-sum { flex: 1 1 0; min-width: 0; }
+  .ed-bar .ed-layout { flex: none; }
+  .ed-layout .tk-sbtn { padding-inline: 12px; }
+  .ed-layout .ed-sbl { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ed-track { margin: 0 12px; }
+  .ed-tiles { margin-inline: -2px; }
+  .ed-track-k { display: none; }
+  .ed-tile { inline-size: 236px; }
+  .ed-jump { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 6px 12px; position: sticky; top: 0; z-index: 20; background: var(--bg); box-shadow: 0 1px 0 var(--border); }
+  /* The strip says each column's name, count and late: the column keeps only its one-line rule. */
+  .ed-board .tk-col { position: relative; }
+  .ed-board .tk-col:not(.ed-empty) .tk-col-head { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ed-board .tk-col:not(.ed-empty) .tk-col-hdr { padding: 2px 4px 8px; }
+  .ed-board .tk-col:not(.ed-empty) .tk-col-rule { margin: 0; }
+  .ed-jump::-webkit-scrollbar { display: none; }
+  .ed-jb { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap;
+    color: var(--ink2); background: var(--card); border: 1px solid var(--border); border-radius: 99px; cursor: pointer; touch-action: manipulation; }
+  .ed-jb.none { color: var(--ink4); font-weight: 500; }
+  .ed-jb.on { color: var(--ink); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .ed-jn { font-size: 11.5px; font-weight: 700; color: var(--ink3); background: var(--bg2); border-radius: 99px; padding: 1px 7px; }
+  .ed-jl { font-size: 11px; font-weight: 700; color: var(--red); background: var(--red-bg); border-radius: 99px; padding: 1px 7px; }
+  .ed-board { scroll-snap-type: x mandatory; scroll-padding-inline: 12px; padding: 2px 12px 16px; align-items: flex-start; }
+  .ed-board .tk-col { flex: 0 0 86vw; width: 86vw; min-width: 0; scroll-snap-align: start; }
+  .ed-board .tk-col.ed-empty { flex: 0 0 40px; width: 40px; scroll-snap-align: none; }
+  .ed-board.ed-more-r, .ed-board.ed-more-l, .ed-board.ed-more-l.ed-more-r { -webkit-mask-image: none; mask-image: none; }
+  .ed-acts .ed-go { min-height: 40px; }
+  /* The list as short cards: name, then outlet and status, then deadline, person, post. */
+  .ed-lrow { grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; gap: 6px 10px; padding: 12px; }
+  .ed-lrow .ed-lc-prop { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .ed-lrow .ed-lc[data-l="Outlet"]:has(> .tk-muted:only-child) { display: none; }
+  .ed-lrow .ed-lc[data-l="Person"] { grid-column: 1; }
+  .ed-lrow .ed-lc[data-l="Post"] { grid-column: 2; justify-self: end; }
+  .ed-lrow .ed-lc[data-l]::before { display: none; }
+  .ed-lrow .ed-lc-prop { grid-column: 1 / -1; }
+  .ed-lrow .ed-lc { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .ed-lrow .ed-lc[data-l="Status"] { grid-column: 2; justify-self: end; }
+  .ed-lrow .ed-lc[data-l="Edit / deadline"] { grid-column: 1 / -1; }
+  .ed-lrow .ed-lc[data-l="Post"]::before { display: inline; content: 'Post'; font-size: 11px; font-weight: 600; color: var(--ink4); text-transform: none; letter-spacing: 0; }
+  .ed-lrow .ed-lc[data-l="V/O"]:has(> .tk-muted:only-child), .ed-lrow .ed-lc[data-l="Person"]:has(> .tk-muted:only-child) { display: none; }
+}
+
+/* ── Plan-the-edit dialog: the outlet chips. The dialog's own `label` rule made them block
+      labels with field margins, so the box sat top-left and the chips came out uneven. ── */
+.tk-box-body label.ed-cutpick {
+  display: inline-flex; align-items: center; gap: 7px; margin: 0;
+  min-height: 36px; padding: 6px 12px 6px 10px;
+  font-size: 13px; font-weight: 500; color: var(--ink);
+}
+.tk-box-body label.ed-cutpick .tk-sub2 { font-weight: 400; }
+/* Ticked: read from the box itself (:has); the .on class the dialog sets is the fallback, kept in :is() so an old browser still applies it. */
+.tk-box-body label.ed-cutpick:is(.on, :has(input:checked)) { background: var(--brand-soft); border-color: var(--brand-line); box-shadow: inset 0 0 0 1px var(--brand-line); }
+.tk-box-body label.ed-cutpick:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ed-cutpicks { gap: 8px; margin-bottom: 6px; }
+
+/* ── The card page's Edit rows: the main step has one width so the rows line up, and
+      Clear (it wipes the edit) is quiet and set apart from the steps. ── */
+#dpEdit .tk-cut-a { align-items: center; }
+#dpEdit .tk-cut-a .tk-btn.primary { min-width: 96px; justify-content: center; }
+#dpEdit .tk-cut-a .tk-cut-clear { border-color: transparent; background: none; color: var(--ink3); margin-left: 4px; }
+#dpEdit .tk-cut-a .tk-cut-clear:hover { color: var(--red); background: var(--red-bg); }
+#dpEdit .tk-cut-a .tk-cut-clear:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+
+/* ── Nothing to show: one plain message, and the columns stay as a faint map of the flow. ── */
+.ed-none {
+  display: flex; gap: 12px; align-items: flex-start;
+  margin: 2px var(--pad, 18px) 6px; padding: 14px 16px;
+  border: 1px dashed var(--border2); border-radius: 12px; background: var(--card);
+  color: var(--ink2); font-size: 13px; line-height: 1.5;
+}
+.ed-none > i { font-size: 18px; color: var(--ink3); margin-top: 2px; }
+.ed-none b { display: block; color: var(--ink); font-size: 14px; }
+.ed-board-empty { opacity: .55; }
+@media (max-width: 760px) { .ed-none { margin-inline: 12px; } }
+.ed-board-empty .tk-col.ed-empty { min-height: 0; height: 168px; }

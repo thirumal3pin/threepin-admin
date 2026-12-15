@@ -2283,7 +2283,7 @@ function openEdDetail(x) {
         <input type="url" id="edPhIn" class="ed-ph-in" value="${esc(own)}" placeholder="Paste the Google Drive folder link" aria-label="Photos link (Google Drive)"
           onchange="edSetPhotos('${x.id}', this.value)" onpaste="setTimeout(() => edSetPhotos('${x.id}', this.value), 0)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}">
         ${link ? `<a class="tk-btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : ''}
-        ${embed ? `<button type="button" class="tk-btn sm${shown ? '' : ' primary'}" onclick="edTogglePhotos('${x.id}')">${shown ? 'Hide photos' : 'Show photos here'}</button>` : ''}
+        ${embed ? `<button type="button" class="tk-btn sm" onclick="edTogglePhotos('${x.id}')">${shown ? 'Hide photos' : 'Show photos here'}</button>` : ''}
       </div>
       ${invLink ? `<div class="tk-hint">Not on this card yet — this is <b>${esc(x.propertyCode)}</b>'s link in the Property dashboard. Paste one above to give the card its own.</div>` : ''}
       ${link && !embed ? `<div class="tk-hint">This link cannot be shown here — open it in Drive.</div>` : ''}
@@ -4140,16 +4140,16 @@ function editSectionHtml(x) {
     const st = e.status === 'active' && e.startedAt ? `Editing · ${EF.span(now - e.startedAt)}` : EF.EDIT_LABEL[e.status];
     return `<div class="tk-cutrow">
       <div class="tk-cut-n">${cutIcon(k)} <b>${esc(EF.cutLabel(x, k))}</b></div>
-      <div class="tk-cut-s"><b class="tk-ed-s ${e.status || 'none'}">${esc(st)}</b>${e.by ? ` · ${esc(e.by)}` : ''}${e.planAt ? ` · edit ${esc(fmtDay(e.planAt))}` : ''}${e.dueAt ? ` · deliver ${esc(fmtDay(e.dueAt))}` : ''}${e.doneAt ? ` · done ${esc(fmtDay(e.doneAt))}${took(e.startedAt, e.doneAt) ? ' (' + esc(took(e.startedAt, e.doneAt)) + ')' : ''}` : ''}
+      <div class="tk-cut-s"><b class="tk-ed-s ${e.status || 'none'}">${esc(st)}</b>${(() => { const bits = [e.by ? esc(e.by) : '', e.planAt ? `edit ${esc(fmtDay(e.planAt))}` : '', e.dueAt ? `deliver ${esc(fmtDay(e.dueAt))}` : '', e.doneAt ? `done ${esc(fmtDay(e.doneAt))}${took(e.startedAt, e.doneAt) ? ' (' + esc(took(e.startedAt, e.doneAt)) + ')' : ''}` : ''].filter(Boolean); return bits.length ? `<span class="tk-cut-m">${bits.join(' · ')}</span>` : ''; })()}
         <span class="tk-sub2">${c.postAt ? 'Post ' + esc(postWhen(c)) : c.posts.live ? 'Posted ' + esc(fmtDay(c.posts.lastLiveAt)) : EF.postless(k) ? '' : 'No post in Posting yet'}</span>
         ${finalLinkLine(x, k, e)}
         ${log.length ? `<details class="tk-cutlog"><summary>${log.length} earlier edit${log.length === 1 ? '' : 's'}</summary>${log.map(l => `<div class="tk-cutlog-r"><span>${esc(l.by || '—')} · done ${esc(fmtDay(l.doneAt))}${took(l.startedAt, l.doneAt) ? ' (' + esc(took(l.startedAt, l.doneAt)) + ')' : ''}</span><button type="button" class="tk-link" title="Not a real edit — take it out of the history" onclick="edForget('${x.id}','${k}',${jsq(l.by)},${Number(l.doneAt)})">Remove</button></div>`).join('')}</details>` : ''}</div>
       <div class="tk-cut-a">
-        ${btn(e.status && e.status !== 'done' ? 'Plan…' : 'Plan', `openEditPlan('${x.id}','${k}')`, e.status ? '' : 'primary')}
+        ${btn(e.status && e.status !== 'done' ? 'Plan…' : 'Plan', `openEditPlan('${x.id}','${k}')`, e.status ? 'ghost' : '')}
         ${(e.status === 'planned' || e.status === 'done') && shot ? btn(e.status === 'done' ? 'Edit again' : 'Start editing', `edStep('${x.id}','start',null,'${k}')`, e.status === 'planned' ? 'primary' : '') : ''}
         ${e.status === 'active' ? btn('Edit done', `edStep('${x.id}','done',null,'${k}')`, 'primary') : ''}
         ${postBtns(x, k, c)}
-        ${e.status ? btn('Clear', `edStep('${x.id}','reset',null,'${k}')`, 'ghost') : ''}
+        ${e.status ? btn('Clear', `edStep('${x.id}','reset',null,'${k}')`, 'ghost tk-cut-clear') : ''}
       </div>
     </div>`;
   }).join('');
@@ -4195,9 +4195,10 @@ function edStep(id, action, opts, k) {
   if (action === 'start' && !edCtx(x).shot && !(x.reached && x.reached.shoot_done) && !x.prevShootDoneAt) return toast('The shoot is not done yet — mark it done first, then edit.');
   const r = EF.setCut(x, k, action, opts || {}, Date.now(), meName());
   if (!r.ok) { if (/Pick who|Plan the edit first/.test(r.error)) return openEditPlan(id, k); return toast(`${EF.cutLabel(x, k)}: ${r.error}`); }
+  if (boardMode === 'editor' && action !== 'reset') edFollow = { id, k };
   mutate(id, l => { Object.assign(l, r.patch); foldInsta(l); }, `${EF.cutLabel(x, k)}: ${ED_HIST[action]}${r.edit.by ? ' — <b>' + esc(r.edit.by) + '</b>' : ''}`);
   if (currentDetailId === id && document.getElementById('dp').classList.contains('open')) openDetail(id);
-  toast(`${EF.cutLabel(x, k)}: ${ED_HIST[action]}`);
+  toast(`${realCode(x.propertyCode) ? x.propertyCode + ' ' : ''}${EF.cutLabel(x, k)}: ${ED_HIST[action]}`);
 }
 window.edStep = edStep;
 // A post given a time while its cut has no edit planned: the edit is planned for it rather than the
@@ -4297,7 +4298,8 @@ function saveEditPlan() {
   }
   const id = x.id, patch = { cuts: y.cuts, forDone: y.forDone, forPlan: y.forPlan };
   closeEditPlan();
- mutate(id, l => { Object.assign(l, patch); foldInsta(l); }, `Edit planned — ${esc(ks.map(k => EF.cutLabel(x, k)).join(', '))} — <b>${esc(by)}</b>${planAt ? ', ' + esc(fmtDay(planAt)) : ''}${dueAt ? ', deliver by ' + esc(fmtDay(dueAt)) : ''}`);
+  if (boardMode === 'editor') edFollow = { id, k: ks.length === 1 ? ks[0] : null };
+  mutate(id, l => { Object.assign(l, patch); foldInsta(l); }, `Edit planned — ${esc(ks.map(k => EF.cutLabel(x, k)).join(', '))} — <b>${esc(by)}</b>${planAt ? ', ' + esc(fmtDay(planAt)) : ''}${dueAt ? ', deliver by ' + esc(fmtDay(dueAt)) : ''}`);
   if (currentDetailId === id && document.getElementById('dp').classList.contains('open')) openDetail(id);
   toast(`Edit planned: ${ks.map(k => EF.cutLabel(x, k)).join(', ')}`);
 }
@@ -4373,8 +4375,8 @@ function edSheetHtml(list) {
     const e = EF.cutEdit(x, k), [cls, label] = ST[e.status] || ST[''], p = edCtx(x, k).posts;
     const vl = voOf(x, k === 'all' ? null : [k, ...EF.channelsOfCut(x, k)]);
     const vo = vl.length ? (vl.some(o => o.ask) ? 'V/O asked' : 'V/O needed') : '';
-    const post = p.live ? '<span class="sh-p live">● Live</span>' : p.scheduled ? '<span class="sh-p sch">Scheduled</span>' : p.planned ? '<span class="sh-p">Post planned</span>' : '';
-    return `<div class="sh-c" data-l="${esc(k === 'igReel' && !EF.fbOwnCut(x) ? 'Reel + FB' : VO_SHORT[k])}"><span class="sh-s ${cls}">${label}</span>${e.by ? `<span class="sh-by">${esc(e.by)}</span>` : ''}${vo ? `<span class="sh-vo${vo === 'V/O needed' ? ' need' : ''}" title="Voice-over still to make">🎙 ${vo}</span>` : ''}${post}</div>`;
+    const post = p.live ? '<span class="sh-p live"><i class="ed-live-dot" aria-hidden="true"></i>Live</span>' : p.scheduled ? '<span class="sh-p sch">Scheduled</span>' : p.planned ? '<span class="sh-p">Post planned</span>' : '';
+    return `<div class="sh-c" data-l="${esc(k === 'igReel' && !EF.fbOwnCut(x) ? 'Reel + FB' : VO_SHORT[k])}"><span class="sh-s ${cls}">${label}</span>${e.by ? `<span class="sh-by">${esc(e.by)}</span>` : ''}${vo ? `<span class="sh-vo${vo === 'V/O needed' ? ' need' : ''}" title="Voice-over still to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${vo}</span>` : ''}${post}</div>`;
   };
   const head = `<div class="sh-r sh-h"><div>Property</div><div>Shot</div>${cols.map(k => `<div>${esc(k === 'igReel' ? 'Reel (+FB)' : VO_SHORT[k])}</div>`).join('')}</div>`;
   const body = shown.map(r => `<div class="sh-r${done(r) ? ' all-done' : ''}" onclick="openEdDetail('${r.x.id}')">
@@ -4425,57 +4427,114 @@ const cardName = x => isSeriesCard(x) ? seriesInfo(x).name : (propName(x, seller
 const WHAT = { shoot: 'Shoot', delivery: 'Deliver by', post: 'Post' };
 // A post with a time shows its time; one only planned for a day shows the day.
 const postWhen = c => c.postTimed ? fmtDateTime(c.postAt) : fmtDay(c.postAt) + ' (planned)';
+// Icons for the card's lines (Font Awesome, as everywhere else on the page — emoji draw differently
+// on every phone and glare in dark mode).
+const edIco = n => `<i class="fa-solid fa-${n} ed-i" aria-hidden="true"></i>`;
+// A date that never breaks across two lines (it may wrap only at the "·" between facts).
+const nw = t => `<span class="ed-nw">${t}</span>`;
+// The deadline chip: the next date this card is held to, said briefly; late is the loudest.
+// Short enough to sit beside the property code on a narrow card: "Deliver 14 Dec", "Shoot today 10:30".
+// The full date and time stay on hover (and in the card's page).
+const edFmtD = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const edFmtT = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+function edShortWhen(ts, withTime) {
+  const d = new Date(ts), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const day = Math.round((new Date(d).setHours(0, 0, 0, 0) - t0.getTime()) / 86400000);
+  const date = day === 0 ? 'today' : day === 1 ? 'tomorrow' : day === -1 ? 'yesterday' : edFmtD.format(d);
+  return withTime ? `${date} ${edFmtT.format(d)}` : date;
+}
+const WHAT_SHORT = { shoot: 'Shoot', delivery: 'Deliver', post: 'Post' };
+function edDueChip(pr, c) {
+  if (!pr.at) return '';
+  const full = `${WHAT[pr.what]} ${pr.what === 'delivery' ? fmtDay(pr.at) : pr.what === 'post' ? postWhen(c) : fmtDateTime(pr.at)}`;
+  const short = edShortWhen(pr.at, pr.what === 'shoot' || (pr.what === 'post' && c.postTimed));
+  const cls = pr.late ? ' bad' : pr.today ? ' hot' : pr.soon ? ' warn' : '';
+  const ico = pr.late ? edIco('triangle-exclamation') : pr.today ? edIco('clock') : '';
+  return `<span class="ed-due${cls}" title="Next deadline: ${esc(full)}${pr.late ? ' — late' : pr.today ? ' — today' : ''}">${ico}${esc(WHAT_SHORT[pr.what])} ${esc(short)}${pr.late ? '<span class="ed-sr"> — late</span>' : ''}</span>`;
+}
+// A card's buttons: the ONE next step for its column, and everything else (plan, open in Posting,
+// move to another column) behind "⋯". primary: { label, js } · more: [{ label, icon, run }] for the menu.
+function edCardActions(it) {
+  const { x, k, col, c } = it, ser = isSeriesCard(x);
+  const e = k ? EF.cutEdit(x, k) : EF.normalizeEdit(null);
+  const id = x.id;
+  const plan = { label: k ? 'Plan this edit…' : 'Plan edits…', icon: 'calendar-day', run: () => openEditPlan(id, k || undefined) };
+  const inPosting = { label: 'Open in Posting', icon: 'arrow-up-right-from-square', run: () => edPosting(id) };
+  let primary = null, note = '', more = [];
+  // Three weights: solid for the editing itself (Start editing, Edit done), soft for the step that moves
+  // the card on, plain for a link to elsewhere — so the solid orange on a board is where the work is.
+  if (col === 'shoot_planned') { if (!ser && x.shootAt && !x.shootDoneAt) primary = { label: 'Shoot done', icon: 'check', js: `openWrapModal('${id}')`, tier: 'soft' }; }
+  else if (col === 'shoot_done') primary = { label: 'Plan edits', icon: 'calendar-day', js: `openEditPlan('${id}')`, tier: 'soft' };
+  else if (col === 'planned') {
+    if (e.status === 'planned') {
+      if (c.shot) primary = { label: 'Start editing', icon: 'play', js: `edStep('${id}','start',null,'${k}')` };
+      else note = `<span class="ed-warn">${edIco('camera')} Not shot yet</span>`;
+      more.push(plan);
+    } else primary = { label: 'Plan edit', icon: 'calendar-day', js: `openEditPlan('${id}',${k ? `'${k}'` : 'null'})`, tier: 'soft' };
+  } else if (col === 'active') { primary = { label: 'Edit done', icon: 'check', js: `edStep('${id}','done',null,'${k}')` }; more.push(plan); }
+  else if (col === 'done') primary = { label: 'Schedule in Posting', icon: 'calendar-check', js: `edPosting('${id}')`, tier: 'soft' };
+  else if (col === 'scheduled') primary = { label: 'Open in Posting', icon: 'arrow-up-right-from-square', js: `edPosting('${id}')`, tier: 'link' };
+  else if (col === 'posted') {
+    if (c.posts.lastUrl) { primary = { label: 'View post', icon: 'arrow-up-right-from-square', href: c.posts.lastUrl, tier: 'link' }; more.push(inPosting); }
+    else primary = { label: 'Open in Posting', icon: 'arrow-up-right-from-square', js: `edPosting('${id}')`, tier: 'link' };
+  }
+  const canMove = !ser && EF.ED_COLS.some(c2 => EF.ED_DROP[c2.key] && c2.key !== col);
+  return { primary, note, more, canMove };
+}
+// The "⋯" menu's own entries for an Editor card, read again when it opens (the card may have moved).
+function edMoreFor(id, k, col) {
+  const x = listings.find(l => l.id === id); if (!x) return [];
+  const it = { x, k, col, c: edCtx(x, k || undefined) };
+  return edCardActions(it).more;
+}
 function edCardHtml(it) {
   const { x, k, col, c, pr } = it, ser = isSeriesCard(x), now = Date.now();
   const e = k ? EF.cutEdit(x, k) : EF.normalizeEdit(null);
   const code = ser ? `<span class="tk-code ser">Series · ${seriesInfo(x).members.length}</span>` : (codeChip(x) || '');
-  const due = pr.at ? `<span class="ed-due${pr.late ? ' bad' : pr.today ? ' hot' : pr.soon ? ' warn' : ''}" title="The next deadline">${esc(WHAT[pr.what])} ${esc(pr.what === 'delivery' ? fmtDay(pr.at) : pr.what === 'post' ? postWhen(c) : fmtDateTime(pr.at))}${pr.late ? ' · late' : pr.today ? ' · today' : ''}</span>` : '';
+  const due = edDueChip(pr, c);
   const lines = [];
   if (col === 'shoot_planned') {
-    if (ser) { const left = memberCards(x).filter(m => !m.shot); lines.push(`📸 ${left.length ? 'To shoot: ' + left.map(m => esc(memLabel(m)) + (m.shootAt ? ' (' + esc(fmtDay(m.shootAt)) + ')' : '')).join(', ') : 'Add the properties in Posting'}`); }
-    else if (!x.shootAt) lines.push('📸 Shoot not booked');
-    else if (pr.what === 'shoot') { if (x.shootAssignee) lines.push(`📸 ${esc(x.shootAssignee)}`); }
-    else lines.push(`📸 ${esc(fmtDateTime(x.shootAt))}${x.shootAssignee ? ' · ' + esc(x.shootAssignee) : ''}`);
+    if (ser) { const left = memberCards(x).filter(m => !m.shot); lines.push(`${edIco('camera')}${left.length ? 'To shoot: ' + left.map(m => esc(memLabel(m)) + (m.shootAt ? ' (' + esc(fmtDay(m.shootAt)) + ')' : '')).join(', ') : 'Add the properties in Posting'}`); }
+    else if (!x.shootAt) lines.push(`${edIco('camera')}Shoot not booked`);
+    else if (pr.what === 'shoot') { if (x.shootAssignee) lines.push(`${edIco('camera')}${esc(x.shootAssignee)}`); }
+    else lines.push(`${edIco('camera')}${esc(fmtDateTime(x.shootAt))}${x.shootAssignee ? ' · ' + esc(x.shootAssignee) : ''}`);
   } else if (col === 'shoot_done') {
-    if (x.shootDoneAt) lines.push(`📸 Shot ${esc(fmtDay(x.shootDoneAt))}${x.shootAssignee ? ' · ' + esc(x.shootAssignee) : ''}`);
-    lines.push(it.cuts && it.cuts.length ? `To plan: ${it.cuts.map(c2 => cutIcon(c2) + ' ' + esc(EF.cutLabel(x, c2))).join(' · ')}` : '<span class="ed-warn">Tick what it is cut for (Shoot for)</span>');
-  } else if (e.status === 'active') lines.push(`✂ <b>${esc(e.by || '—')}</b> · editing for ${esc(EF.span(now - e.startedAt))}`);
-  else if (e.status === 'planned') lines.push(`✂ <b>${esc(e.by)}</b>${e.planAt ? ' · edit ' + esc(fmtDay(e.planAt)) : ''}`);
-  else if (e.status === 'done') lines.push(`✂ Done${e.by ? ' by ' + esc(e.by) : ''}${e.doneAt ? ' · ' + esc(fmtDay(e.doneAt)) : ''}`);
-  if (col === 'posted' && c.posts.lastLiveAt) lines.push(`<span class="ed-live">● Live ${esc(fmtDateTime(c.posts.lastLiveAt))}${c.posts.live > 1 ? ` · ${c.posts.live} posts` : ''}</span>`);
-  else if (col === 'planned' && !e.status) lines.push('<span class="ed-warn">✂ Post day fixed — edit not planned</span>');
+    if (x.shootDoneAt) lines.push(`${edIco('camera')}Shot ${nw(esc(fmtDay(x.shootDoneAt)))}${x.shootAssignee ? ' · ' + esc(x.shootAssignee) : ''}`);
+    lines.push(it.cuts && it.cuts.length ? `<span class="ed-toplan">To plan: ${it.cuts.map(c2 => `<span class="ed-tp">${cutIcon(c2)} ${esc(EF.cutLabel(x, c2))}</span>`).join('')}</span>` : `<span class="ed-warn">${edIco('circle-exclamation')}Tick what it is cut for (Shoot for)</span>`);
+  } else if (e.status === 'active') lines.push(`${edIco('scissors')}<b>${esc(e.by || '—')}</b> · editing <b>${esc(EF.span(now - e.startedAt))}</b>`);
+  else if (e.status === 'planned') lines.push(`${edIco('scissors')}<b>${esc(e.by)}</b>${e.planAt ? ' · edit ' + nw(esc(fmtDay(e.planAt))) : ''}`);
+  else if (e.status === 'done') lines.push(`${edIco('scissors')}Done${e.by ? ' by ' + esc(e.by) : ''}${e.doneAt ? ' · ' + nw(esc(fmtDay(e.doneAt))) : ''}`);
+  if (col === 'posted' && c.posts.lastLiveAt) lines.push(`<span class="ed-live"><i class="ed-live-dot" aria-hidden="true"></i>Live ${esc(fmtDateTime(c.posts.lastLiveAt))}${c.posts.live > 1 ? ` · ${c.posts.live} posts` : ''}</span>`);
+  else if (col === 'planned' && !e.status) lines.push(`<span class="ed-warn">${edIco('circle-exclamation')}Post day fixed — edit not planned</span>`);
   // The two dates the editor plans by, whichever are known (the one in the deadline chip not repeated).
-  const dates = k ? [e.dueAt && col !== 'done' && col !== 'scheduled' && col !== 'posted' && pr.what !== 'delivery' ? `Deliver by ${esc(fmtDay(e.dueAt))}` : '', c.postAt && pr.what !== 'post' ? `Post ${esc(postWhen(c))}` : ''].filter(Boolean) : [];
-  const b = (label, js, cls) => `<button type="button" class="tk-btn sm${cls ? ' ' + cls : ''}" onclick="event.stopPropagation();${js}">${label}</button>`;
+  const dates = k ? [e.dueAt && col !== 'done' && col !== 'scheduled' && col !== 'posted' && pr.what !== 'delivery' ? `Deliver by ${nw(esc(fmtDay(e.dueAt)))}` : '', c.postAt && pr.what !== 'post' ? `Post ${nw(esc(postWhen(c)))}` : ''].filter(Boolean) : [];
   const kq = k ? `'${k}'` : 'null';
-  const act = {
-    shoot_planned: !ser && x.shootAt && !x.shootDoneAt ? b('Shoot done →', `openWrapModal('${x.id}')`) : '',
-    shoot_done: b('Plan edits', `openEditPlan('${x.id}')`, 'primary'),
-    planned: e.status === 'planned' ? (c.shot ? b('Start editing', `edStep('${x.id}','start',null,${kq})`, 'primary') : '<span class="ed-warn">📸 Not shot yet</span>') + b('Plan…', `openEditPlan('${x.id}',${kq})`, 'ghost') : b('Plan edit', `openEditPlan('${x.id}',${kq})`, 'primary'),
-    active: b('Edit done', `edStep('${x.id}','done',null,${kq})`, 'primary') + b('Plan…', `openEditPlan('${x.id}',${kq})`, 'ghost'),
-    done: b('Schedule in Posting', `edPosting('${x.id}')`, 'primary'),
-    scheduled: b('Open in Posting', `edPosting('${x.id}')`),
-    posted: (c.posts.lastUrl ? `<a class="tk-btn sm primary" href="${esc(c.posts.lastUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">View post ↗</a>` : '') + b('Open in Posting', `edPosting('${x.id}')`)
-  }[col] || '';
+  const A = edCardActions(it);
+  const tierCls = A.primary && A.primary.tier === 'soft' ? 'ed-soft' : A.primary && A.primary.tier === 'link' ? 'ed-out' : 'primary';
+  const pBtn = A.primary ? (A.primary.href
+    ? `<a class="tk-btn sm ${tierCls} ed-go" href="${esc(A.primary.href)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${edIco(A.primary.icon)}${esc(A.primary.label)}</a>`
+    : `<button type="button" class="tk-btn sm ${tierCls} ed-go" onclick="event.stopPropagation();${A.primary.js}">${edIco(A.primary.icon)}${esc(A.primary.label)}</button>`) : '';
+  const moreBtn = A.more.length || A.canMove
+    ? `<button type="button" class="tk-btn sm ghost tk-move-btn ed-more" onclick="openMoveMenu(event,'${x.id}',${kq},'${col}')" aria-haspopup="menu" aria-label="More for ${esc(cardName(x))}${k ? ' — ' + esc(EF.cutLabel(x, k)) : ''}: ${A.more.length ? 'plan, ' : ''}${A.canMove ? 'move to another column' : 'open in Posting'}" title="${A.more.length ? 'Plan, ' : ''}${A.canMove ? 'move to another column' : 'more'}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>` : '';
   // The two checks for a cut: its edit planned, its post planned (either can come first).
   const ck = k ? EF.checks(cutPseudo(x, k), c) : null;
   const checklist = !ck || col === 'posted' ? '' : `<div class="ed-checks">
-    <span class="ed-ck${ck.edit ? ' ok' : ck.gap === 'edit' ? ' bad' : ''}">${ck.edit ? '✓' : '○'} Edit planned</span>
-    <span class="ed-ck${ck.post ? ' ok' : ''}">${ck.post ? '✓' : '○'} Post planned</span></div>`;
+    <span class="ed-ck${ck.edit ? ' ok' : ck.gap === 'edit' ? ' bad' : ''}"><i class="fa-${ck.edit ? 'solid fa-circle-check' : 'regular fa-circle'}" aria-hidden="true"></i>${ck.edit ? 'Edit planned' : 'Edit not planned'}</span>
+    <span class="ed-ck${ck.post ? ' ok' : ''}"><i class="fa-${ck.post ? 'solid fa-circle-check' : 'regular fa-circle'}" aria-hidden="true"></i>${ck.post ? 'Post planned' : 'Post not planned'}</span></div>`;
   // The voice-over still to make for this cut (its outlets), from Shoot done until it is posted.
   const voKeys = edVoKeys(it);
   const vo = col !== 'shoot_planned' && col !== 'posted' ? voChip(x, voKeys) : '';
   return `<div class="tk-card ed-card${pr.late ? ' late' : ''}${ser ? ' ser' : ''}" draggable="true" tabindex="0" role="link" data-id="${x.id}"${k ? ` data-cut="${k}"` : ''}
       aria-label="Open ${esc(cardName(x))}${k ? ' — ' + esc(EF.cutLabel(x, k)) : ''}" ondragstart="onCardDragStart(event,'${x.id}');edSetDragCut(${kq})" ondragend="onCardDragEnd(event)" onclick="openEdDetail('${x.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openEdDetail('${x.id}')}">
-    <div class="ed-top">${code}${due}</div>
+    ${code || due ? `<div class="ed-top">${code}${due}</div>` : ''}
     <div class="ed-name">${esc(cardName(x))}</div>
     ${refLine(x, cardName(x))}
-    ${k ? `<div class="ed-cutname">${cutIcon(k)} ${esc(EF.cutLabel(x, k))}</div>` : ''}
+    ${k ? `<div class="ed-cutname ed-o-${k}">${cutIcon(k)} ${esc(EF.cutLabel(x, k))}</div>` : ''}
     ${vo ? `<div class="tk-vo-row">${vo}${voBtns(x, voKeys)}</div>` : ''}
     ${lines.map(l => `<div class="ed-line">${l}</div>`).join('')}
     ${dates.length ? `<div class="ed-dates">${dates.join(' · ')}</div>` : ''}
     ${checklist}
-    <div class="ed-acts">${act}${EF.ED_COLS.some(c2 => EF.ED_DROP[c2.key] && c2.key !== col) && !ser ? `<button type="button" class="tk-btn sm ghost tk-move-btn" onclick="openMoveMenu(event,'${x.id}',${kq},'${col}')" aria-haspopup="menu" title="Move this edit to another column">Move ▾</button>` : ''}</div>
+    ${pBtn || A.note || moreBtn ? `<div class="ed-acts">${pBtn}${A.note}${moreBtn}</div>` : ''}
   </div>`;
 }
 window.edSetDragCut = k => { edDragCut = k; };
@@ -4518,12 +4577,12 @@ function edTrackHtml() {
     }
   }
   const tr = EF.editorTrack(items, now).filter(r => r.name);
-  if (!tr.length) return `<section class="ed-track"><div class="ed-track-h"><b>Editors</b><span class="tk-sub2">Nobody has an edit yet — plan one from a card in Shoot done.</span></div></section>`;
+  if (!tr.length) return `<section class="ed-track ed-track-none" aria-label="Editors"><span class="ed-track-k">Editors</span><span class="tk-sub2">Nobody has an edit yet — plan one from a card in Shoot done.</span></section>`;
   const tile = r => {
     const on = edPerson && sameName(edPerson, r.name), a = r.active[0];
     return `<button type="button" class="ed-tile${on ? ' on' : ''}${r.active.length ? ' live' : ''}" aria-pressed="${!!on}" onclick="setEdPerson(${jsq(r.name)})" title="${on ? 'Show everyone' : 'Show only ' + esc(r.name) + '’s work'}">
-      <span class="ed-tn">${r.active.length ? '<i class="ed-dot" aria-hidden="true"></i>' : ''}${esc(r.name)}</span>
-      <span class="ed-tnow">${a ? `Editing <b>${esc(a.title)}</b> · ${esc(EF.span(now - a.since))}${r.active.length > 1 ? ` +${r.active.length - 1}` : ''}` : 'Not editing now'}</span>
+      <span class="ed-tn">${r.active.length ? '<i class="ed-dot" aria-hidden="true"></i>' : ''}${esc(r.name)}${on ? '<i class="fa-solid fa-filter ed-ton" aria-hidden="true"></i>' : ''}</span>
+      <span class="ed-tnow">${a ? `Editing <b class="ed-tsince">${esc(EF.span(now - a.since))}</b> · <span class="ed-twhat">${esc(a.title)}</span>${r.active.length > 1 ? ` +${r.active.length - 1}` : ''}` : 'Not editing now'}</span>
       <span class="ed-tstats"><span><b>${r.planned.length}</b> assigned</span><span><b>${r.doneWeek}</b> done this week</span>${r.avgHours * 60 >= 1 ? `<span>~${esc(EF.span(r.avgHours * 3600000))} each</span>` : ''}</span>
     </button>`;
   };
@@ -4531,8 +4590,8 @@ function edTrackHtml() {
   const past = me && me.done.length ? `<div class="ed-past"><div class="ed-past-h">${esc(me.name)} — past edits <span class="tk-count">${me.done.length}</span></div>
     <div class="ed-prows">${me.done.slice(0, edPastAll ? 50 : 6).map(d => `<div class="ed-prow"><button type="button" class="ed-prow-o" onclick="openEdDetail('${d.id}')"><span>${esc(d.title)}</span><span class="tk-sub2">${esc(fmtDay(d.doneAt))}${took(d.startedAt, d.doneAt) ? ' · took ' + esc(took(d.startedAt, d.doneAt)) : ''}</span></button>${d.earlier && d.k ? `<button type="button" class="tk-link ed-prow-x" title="Not ${esc(d.by || 'their')} edit — done by mistake, redone since: take it out of the history" onclick="edForget('${d.id}','${d.k}',${jsq(d.by)},${Number(d.doneAt)})">Remove</button>` : ''}</div>`).join('')}</div>
     ${me.done.length > 6 ? `<button type="button" class="tk-link" onclick="edPastToggle()">${edPastAll ? 'Show fewer' : `Show all ${me.done.length}`}</button>` : ''}</div>` : '';
-  return `<section class="ed-track"><div class="ed-track-h"><b>Editors</b><span class="tk-sub2">live · tap one to see only their work and past edits</span></div>
-    <div class="ed-tiles">${tr.map(tile).join('')}</div>${past}</section>`;
+  return `<section class="ed-track" aria-label="Editors — tap one to see only their work and past edits">
+    <div class="ed-tiles"><span class="ed-track-k" aria-hidden="true">Editors</span>${tr.map(tile).join('')}</div>${past}</section>`;
 }
 // ── The Editor as a list: one row per card, a filter on every column ──
 // The same cards as the columns (after the bar's filters, Person and Checklist), in the Editor's Sort.
@@ -4550,7 +4609,6 @@ Object.assign(window, {
 const ED_DUE = [['late', 'Late'], ['today', 'Due today'], ['soon', 'Due soon'], ['later', 'Later'], ['none', 'No date']];
 const ED_POST = [['none', 'Not planned'], ['planned', 'Planned, no time'], ['scheduled', 'Scheduled'], ['live', 'Live'], ['na', 'Not posted here']];
 const ED_VO = [['needed', 'V/O to ask'], ['asked', 'V/O asked'], ['none', 'No V/O']];
-const ED_EDIT = { '': 'Not planned', planned: 'Planned', active: 'Editing', done: 'Edited' };
 // What a row says, column by column — and what its filters match on.
 function edRowFacts(it) {
   const { x, k, c, pr } = it;
@@ -4598,14 +4656,15 @@ function edListHtml(mine) {
   const row = it => {
     const { x, k, c, pr } = it, r = it.facts, e = k ? EF.cutEdit(x, k) : null, ser = isSeriesCard(x);
     const outlet = k ? `<span class="ed-lo">${cutIcon(k)} ${esc(EF.cutLabel(x, k))}</span>` : r.outlets.length ? `<span class="tk-sub2">Shoot for</span> ${esc(r.outlets.map(o => EF.CUT_SHORT[o] || o).join(', '))}` : '<span class="tk-muted">—</span>';
-    const deadline = pr.at ? `<span class="ed-due${pr.late ? ' bad' : pr.today ? ' hot' : pr.soon ? ' warn' : ''}">${esc(WHAT[pr.what])} ${esc(pr.what === 'delivery' ? fmtDay(pr.at) : pr.what === 'post' ? postWhen(c) : fmtDateTime(pr.at))}${pr.late ? ' · late' : ''}</span>` : '';
-    const edit = e ? `<b>${esc(ED_EDIT[e.status] || '')}</b>${e.planAt || e.dueAt ? `<span class="tk-sub2">${e.planAt ? 'edit ' + esc(fmtDay(e.planAt)) : ''}${e.planAt && e.dueAt ? ' · ' : ''}${e.dueAt ? 'deliver ' + esc(fmtDay(e.dueAt)) : ''}</span>` : ''}${deadline}`
+    // The deadline first (the Status column already says where the edit stands), then its dates.
+    const deadline = edDueChip(pr, c);
+    const edit = e ? `${deadline}${e.planAt || e.dueAt ? `<span class="tk-sub2">${e.planAt ? 'edit ' + nw(esc(fmtDay(e.planAt))) : ''}${e.planAt && e.dueAt ? ' · ' : ''}${e.dueAt ? 'deliver ' + nw(esc(fmtDay(e.dueAt))) : ''}</span>` : ''}${e.by && e.status === 'active' && e.startedAt ? `<span class="tk-sub2">editing ${esc(EF.span(Date.now() - e.startedAt))}</span>` : ''}`
       : (c.shootAt && pr.what !== 'shoot' ? `<span class="tk-sub2">Shoot ${esc(fmtDateTime(c.shootAt))}</span>` : '') + deadline;
-    const post = r.post === 'na' ? '<span class="tk-muted">Not posted here</span>' : r.post === 'live' ? `<span class="ed-lp live">● Live</span>${c.posts.lastLiveAt ? `<span class="tk-sub2">${esc(fmtDay(c.posts.lastLiveAt))}</span>` : ''}`
+    const post = r.post === 'na' ? '<span class="tk-muted">Not posted here</span>' : r.post === 'live' ? `<span class="ed-lp live"><i class="ed-live-dot" aria-hidden="true"></i>Live</span>${c.posts.lastLiveAt ? `<span class="tk-sub2">${esc(fmtDay(c.posts.lastLiveAt))}</span>` : ''}`
       : c.postAt ? `<span class="ed-lp">${esc(r.post === 'scheduled' ? 'Scheduled' : 'Planned')}</span><span class="tk-sub2">${esc(postWhen(c))}</span>` : '<span class="tk-muted">Not planned</span>';
-    const vo = r.vo === 'asked' ? '<span class="tk-vo">V/O asked</span>' : r.vo === 'needed' ? '<span class="tk-vo need">V/O to ask</span>' : '<span class="tk-muted">—</span>';
+    const vo = r.vo === 'asked' ? '<span class="tk-vo"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Asked</span>' : r.vo === 'needed' ? '<span class="tk-vo need"><i class="fa-solid fa-microphone" aria-hidden="true"></i> To ask</span>' : '<span class="tk-muted">—</span>';
     return `<div class="ed-lr ed-lrow${pr.late ? ' late' : ''}" role="row" tabindex="0" onclick="openEdDetail('${x.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openEdDetail('${x.id}')}">
-      <span class="ed-lc ed-lc-prop" role="cell">${ser ? `<span class="tk-code ser">Series · ${seriesInfo(x).members.length}</span>` : (codeChip(x) || '')}<b>${esc(r.name)}</b></span>
+      <span class="ed-lc ed-lc-prop" role="cell"><b>${esc(r.name)}</b>${ser ? `<span class="tk-code ser">Series · ${seriesInfo(x).members.length}</span>` : (codeChip(x) || '')}</span>
       <span class="ed-lc" role="cell" data-l="Outlet">${outlet}</span>
       <span class="ed-lc" role="cell" data-l="Status"><span class="ed-lstage ed-${it.col}">${esc(colLabel(it.col))}</span></span>
       <span class="ed-lc" role="cell" data-l="Person">${r.who.length ? esc(r.who.join(', ')) : '<span class="tk-muted">Nobody yet</span>'}</span>
@@ -4624,6 +4683,55 @@ function edListHtml(mine) {
       ${rows.map(row).join('') || `<div class="ed-lnone">${nOn ? 'No card matches these column filters.' : 'Nothing here.'}</div>`}
     </div>
   </div>`;
+}
+// ── Finding your way across the columns (a phone shows one at a time; a laptop may not fit seven) ──
+// The strip's button for the column in view is marked; a column off to the side fades the board's edge.
+const edReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+window.edJump = key => {
+  const col = document.getElementById('edc-' + key), b = col && col.closest('.ed-board');
+  if (!b) return;
+  b.scrollTo({ left: col.offsetLeft - b.offsetLeft - parseFloat(getComputedStyle(b).paddingLeft || 0), behavior: edReduced() ? 'auto' : 'smooth' });
+  edMarkJump(key);
+};
+function edMarkJump(key) {
+  for (const btn of document.querySelectorAll('.ed-jump .ed-jb')) {
+    const on = btn.dataset.col === key;
+    btn.classList.toggle('on', on);
+    if (on) { btn.setAttribute('aria-current', 'true'); btn.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } else btn.removeAttribute('aria-current');
+  }
+}
+let edColObs = null;
+function edBoardWatch(b) {
+  const edges = () => {
+    const more = b.scrollWidth - b.clientWidth > 2;
+    b.classList.toggle('ed-more-r', more && b.scrollLeft + b.clientWidth < b.scrollWidth - 4);
+    b.classList.toggle('ed-more-l', more && b.scrollLeft > 4);
+  };
+  edges();
+  b.addEventListener('scroll', edges, { passive: true });
+  if (edColObs) edColObs.disconnect();
+  if (!('IntersectionObserver' in window) || !document.querySelector('.ed-jump')) return;
+  // The column filling most of the board's width is "in view".
+  const seen = new Map();
+  edColObs = new IntersectionObserver(entries => {
+    for (const en of entries) seen.set(en.target.id.slice(4), en.intersectionRatio);
+    let best = '', r = 0;
+    for (const [k, v] of seen) if (v > r) { r = v; best = k; }
+    if (best) edMarkJump(best);
+  }, { root: b, threshold: [0.25, 0.5, 0.75, 1] });
+  for (const c of b.querySelectorAll('.ed-col')) edColObs.observe(c);
+}
+// After Start editing / Edit done / a plan, the card has moved column: bring it into view and mark it
+// for a moment, so nobody has to go looking for it.
+let edFollow = null;
+function edFollowNow() {
+  if (!edFollow) return;
+  const { id, k } = edFollow; edFollow = null;
+  const card = document.querySelector(`.ed-board .ed-card[data-id="${CSS.escape(id)}"]${k ? `[data-cut="${CSS.escape(k)}"]` : ''}`);
+  if (!card) return;
+  card.scrollIntoView({ inline: 'center', block: 'nearest', behavior: edReduced() ? 'auto' : 'smooth' });
+  card.classList.add('ed-flash');
+  setTimeout(() => card.classList.remove('ed-flash'), 1600);
 }
 function renderEditor() {
   const host = document.getElementById('boardView');
@@ -4646,9 +4754,14 @@ function renderEditor() {
   const typing = document.activeElement && document.activeElement.id === 'edLfProp' ? document.activeElement.selectionStart : null;
   // A shoot phone: whose it is, the day's run sheet one tap away, and the way out of "this is me".
   const agentBar = myAgent ? `<div class="ed-agent"><span>This phone is <b>${esc(myAgent)}</b>'s</span><button type="button" class="tk-btn sm" onclick="toggleView('shoots')">Today's shoots →</button><button type="button" class="tk-link" onclick="setMyAgent('')">not ${esc(myAgent)}?</button></div>` : '';
+  // On a phone the columns are one screen wide: a strip of them, with counts, jumps to each.
+  const colItems = EF.ED_COLS.map(col => ({ col, cards: sortEdItems(mine.filter(it => it.col === col.key)) }));
+  const jump = edLayout === 'list' ? '' : `<nav class="ed-jump" aria-label="Go to a column">${colItems.map(({ col, cards }) => {
+    const nl = cards.filter(it => it.pr.late).length;
+    return `<button type="button" class="ed-jb${cards.length ? '' : ' none'}" data-col="${col.key}" onclick="edJump('${col.key}')">${esc(col.label)}<span class="ed-jn">${cards.length}</span>${nl ? `<span class="ed-jl" title="${nl} late">${nl} late</span>` : ''}</button>`;
+  }).join('')}</nav>`;
   host.innerHTML = `<div class="ed-wrap">
     ${agentBar}
-    ${myAgent ? '' : edTrackHtml()}
     <div class="ed-bar">
       <label class="tk-dd tk-dd-pick${edPerson ? ' on' : ''}"><span class="tk-dd-k">Person</span>
         <select onchange="setEdPerson(this.value || '')" aria-label="Show the work of">${['', ...people].map(n => `<option value="${esc(n)}"${(n === '' ? !edPerson : sameName(n, edPerson)) ? ' selected' : ''}>${n ? esc(n) : 'Everyone'}</option>`).join('')}</select></label>
@@ -4659,15 +4772,18 @@ function renderEditor() {
           <option value="edit"${edCheck === 'edit' ? ' selected' : ''}>Post planned, edit not planned (${nGap('edit')})</option>
           <option value="vo"${edCheck === 'vo' ? ' selected' : ''}>V/O needed or asked (${nVo})</option>
         </select></label>
-      <span class="ed-sum"><b>${mine.length}</b> card${mine.length === 1 ? '' : 's'}${late ? ` · <b class="bad">${late} late</b>` : ''}${today ? ` · <b class="hot">${today} due today</b>` : ''}${nVo && edCheck !== 'vo' ? ` · <button type="button" class="tk-link ed-vo-n" onclick="setEdCheck('vo')"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${nVoAsked ? `${nVoAsked} V/O asked${config.voiceBy ? ' · ' + esc(config.voiceBy) : ''}` : ''}${nVoAsked && nVoNeed ? ', ' : ''}${nVoNeed ? `${nVoNeed} to ask` : ''}</button>` : ''}</span>
-      <div class="tk-sortbar ed-layout" role="group" aria-label="Columns or list">${[['board', 'Columns'], ['list', 'List']].map(([v, l]) => `<button type="button" class="tk-sbtn${edLayout === v ? ' on' : ''}" aria-pressed="${edLayout === v}" onclick="setEdLayout('${v}')">${l}</button>`).join('')}</div>
+      <span class="ed-sum" role="status"><span class="ed-sn"><b>${mine.length}</b> card${mine.length === 1 ? '' : 's'}</span>${late ? `<b class="ed-sb bad"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>${late} late</b>` : ''}${today ? `<b class="ed-sb hot"><i class="fa-solid fa-clock" aria-hidden="true"></i>${today} due today</b>` : ''}${nVo && edCheck !== 'vo' ? `<button type="button" class="tk-link ed-vo-n" onclick="setEdCheck('vo')" title="Show only the cards with a voice-over to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${nVoAsked ? `${nVoAsked} V/O asked${config.voiceBy ? ' · ' + esc(config.voiceBy) : ''}` : ''}${nVoAsked && nVoNeed ? ', ' : ''}${nVoNeed ? `${nVoNeed} to ask` : ''}</button>` : ''}</span>
+      <div class="tk-sortbar ed-layout" role="group" aria-label="Columns or list">${[['board', 'Columns', 'table-columns'], ['list', 'List', 'list']].map(([v, l, ic]) => `<button type="button" class="tk-sbtn${edLayout === v ? ' on' : ''}" aria-pressed="${edLayout === v}" onclick="setEdLayout('${v}')"><i class="fa-solid fa-${ic}" aria-hidden="true"></i><span class="ed-sbl">${l}</span></button>`).join('')}</div>
     </div>
-    ${edLayout === 'list' ? edListHtml(mine) : `<div class="tk-board ed-board">${EF.ED_COLS.map(col => {
-      const cards = sortEdItems(mine.filter(it => it.col === col.key));
+    ${myAgent ? '' : edTrackHtml()}
+    ${jump}
+    ${edLayout === 'list' || mine.length ? '' : `<div class="ed-none" role="status"><i class="fa-regular fa-folder-open" aria-hidden="true"></i><div><b>${edCheck && byPerson.length ? 'No card fits this checklist' : edPerson ? `Nothing for ${esc(edPerson)} here` : 'No shoots or edits to show'}</b><span>${edCheck && byPerson.length ? `<button type="button" class="tk-link" onclick="setEdCheck('')">Show the whole checklist</button>` : edPerson ? `<button type="button" class="tk-link" onclick="setEdPerson('')">Show everyone</button>` : 'A booked shoot shows here, and stays through edit and post. Check the search and filters at the top if you expected cards.'}</span></div></div>`}
+    ${edLayout === 'list' ? edListHtml(mine) : `<div class="tk-board ed-board${mine.length ? '' : ' ed-board-empty'}" role="region" aria-label="Editor columns" tabindex="-1">${colItems.map(({ col, cards }) => {
       const nLate = cards.filter(it => it.pr.late).length;
-      return `<div class="tk-col ed-col ed-${col.key}${cards.length ? '' : ' ed-empty'}" title="${cards.length ? '' : esc(col.label + ' — ' + col.hint)}" ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="edColDrop(event,'${col.key}')">
-        <div class="tk-col-hdr"><div class="tk-col-head"><span class="tk-col-title">${esc(col.label)}</span></div><div class="tk-col-rule">${esc(col.hint)}</div>
-          <div class="tk-col-counts">${nLate ? `<span class="tk-late">${nLate} late</span>` : ''}<span class="tk-count">${cards.length}</span></div></div>
+      return `<div class="tk-col ed-col ed-${col.key}${cards.length ? '' : ' ed-empty'}" id="edc-${col.key}" title="${cards.length ? '' : esc(col.label + ' — ' + col.hint)}" ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="edColDrop(event,'${col.key}')">
+        <div class="tk-col-hdr"><div class="tk-col-head"><span class="tk-col-title" title="${esc(col.label)}">${esc(col.label)}</span>
+          <span class="tk-col-counts">${nLate ? `<span class="tk-late">${nLate} late</span>` : ''}<span class="tk-count" aria-label="${cards.length} card${cards.length === 1 ? '' : 's'}">${cards.length}</span></span></div>
+          <div class="tk-col-rule" title="${esc(col.hint)}">${esc(col.hint)}</div></div>
         <div class="tk-col-body">
           ${cards.map(edCardHtml).join('') || '<div class="tk-col-none">Nothing here</div>'}
         </div></div>`;
@@ -4675,6 +4791,8 @@ function renderEditor() {
     ${edSheetHtml(filtered)}
   </div>`;
   const b = host.querySelector('.ed-board'); if (b && sx) b.scrollLeft = sx;
+  if (b) edBoardWatch(b);
+  if (edFollow) requestAnimationFrame(edFollowNow);
   if (typing != null) { const inp = document.getElementById('edLfProp'); if (inp) { inp.focus(); try { inp.setSelectionRange(typing, typing); } catch (e) {} } }
 }
 // Dropping a cut on one of the editor's own columns moves its edit; the others follow the shoot and Posting.
@@ -4721,9 +4839,11 @@ function openMoveMenu(e, id, k, edCol) {
   if (already && already.dataset.for === id + '|' + (k || '')) return closeMoveMenu();   // the button toggles
   closeMoveMenu();
   const x = listings.find(l => l.id === id); if (!x) return;
-  let items;
+  let items, extra = [];
   if (edCol) {
-    items = EF.ED_COLS.filter(c => EF.ED_DROP[c.key]).map(c => ({ label: c.label, hint: c.hint, here: c.key === edCol,
+    // An Editor card's "⋯": its other steps first (plan, open in Posting), then the columns it can move to.
+    extra = edMoreFor(id, k, edCol).map(a => ({ label: a.label, icon: a.icon, run: a.run }));
+    items = isSeriesCard(x) ? [] : EF.ED_COLS.filter(c => EF.ED_DROP[c.key]).map(c => ({ label: c.label, hint: c.hint, here: c.key === edCol,
       run: () => edMoveTo(id, k, c.key) }));
   } else {
     items = stages.map(s => ({ label: s.name, hint: (P.stageDef(P.stageKeyOf(s)) || {}).rule || '', here: s.id === x.stageId,
@@ -4731,10 +4851,14 @@ function openMoveMenu(e, id, k, edCol) {
   }
   const m = document.createElement('div');
   m.id = 'tkMoveMenu'; m.className = 'tk-move'; m.setAttribute('role', 'menu'); m.dataset.for = id + '|' + (k || '');
-  m.innerHTML = `<div class="tk-move-h">Move <b>${esc(cardName(x))}${k ? ' — ' + esc(EF.cutLabel(x, k)) : ''}</b> to</div>`
-    + items.map((it, i) => `<button type="button" role="menuitem" class="tk-move-i${it.here ? ' here' : ''}" data-i="${i}"${it.here ? ' aria-current="true" disabled' : ''}>
+  const what = `<b>${esc(cardName(x))}${k ? ' — ' + esc(EF.cutLabel(x, k)) : ''}</b>`;
+  const firstMove = extra.length;
+  items = [...extra, ...items];
+  m.innerHTML = (extra.length ? `<div class="tk-move-h">${what}</div>` + extra.map((it, i) => `<button type="button" role="menuitem" class="tk-move-i tk-move-a" data-i="${i}"><i class="fa-solid fa-${esc(it.icon)} tk-move-ai" aria-hidden="true"></i><span class="tk-move-l">${esc(it.label)}</span></button>`).join('') : '')
+    + (items.length > firstMove ? `<div class="tk-move-h${extra.length ? ' tk-move-sep' : ''}">${extra.length ? 'Move to' : `Move ${what} to`}</div>` : '')
+    + items.slice(firstMove).map((it, j) => { const i = j + firstMove; return `<button type="button" role="menuitem" class="tk-move-i${it.here ? ' here' : ''}" data-i="${i}"${it.here ? ' aria-current="true" disabled' : ''}>
         ${it.dot ? `<i class="tk-cdot" style="background:${esc(it.dot)}"></i>` : ''}<span class="tk-move-l">${esc(it.label)}${it.here ? ' <small>· here now</small>' : ''}</span>
-        ${it.hint ? `<small class="tk-move-s">${esc(it.hint)}</small>` : ''}</button>`).join('');
+        ${it.hint ? `<small class="tk-move-s">${esc(it.hint)}</small>` : ''}</button>`; }).join('');
   m.addEventListener('click', ev => {
     const b = ev.target.closest('.tk-move-i'); if (!b || b.disabled) return;
     ev.stopPropagation();
