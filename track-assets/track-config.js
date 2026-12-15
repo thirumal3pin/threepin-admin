@@ -33,7 +33,9 @@ export const DEFAULTS = Object.freeze({
   targetDays: {},           // stage key → days before a card counts as late (missing = the stage's own)
   tags: [],                 // tags offered to everyone, besides the starting four and those in use
   docItems: DEFAULT_DOCS,   // the documents checklist on every card (an empty list hides it)
-  shootCalendar: false      // a booked shoot goes on the team calendar, the shooter invited (sends invitations: off until switched on)
+  shootCalendar: false,     // a booked shoot goes on the team calendar, the shooter invited (sends invitations: off until switched on)
+  approvers: [],            // who approves an edited video before it is posted: [{ name, email }] — nobody: no review step at all
+  approversSince: 0         // when the list was first filled: a video finished before it is not flagged as unreviewed
 });
 
 const str = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
@@ -44,6 +46,16 @@ const names = list => {
 };
 const int = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
 
+// The approvers: by name, with the team email when they were picked from the team (the CRM's Daily
+// task finds them by it). One entry per name.
+function approverList(list) {
+  const out = [], seen = new Set();
+  for (const a of Array.isArray(list) ? list : []) {
+    const name = str(a && typeof a === 'object' ? a.name : a).slice(0, 60), email = str(a && a.email).toLowerCase().slice(0, 120);
+    if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); out.push({ name, email }); }
+  }
+  return out.slice(0, 12);
+}
 export function normalizeConfig(c) {
   c = c && typeof c === 'object' ? c : {};
   const targetDays = {};
@@ -60,7 +72,9 @@ export function normalizeConfig(c) {
     tags: names(c.tags).map(t => t.slice(0, 32)),
     // Never saved: the starting list. Saved (even empty): exactly that.
     docItems: Array.isArray(c.docItems) ? names(c.docItems) : DEFAULT_DOCS.slice(),
-    shootCalendar: c.shootCalendar === true
+    shootCalendar: c.shootCalendar === true,
+    approvers: approverList(c.approvers),
+    approversSince: Math.max(0, Math.round(Number(c.approversSince) || 0))
   };
 }
 

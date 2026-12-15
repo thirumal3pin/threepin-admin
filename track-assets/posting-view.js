@@ -992,7 +992,7 @@ function sheetCell(t, key, label, t0, focus) {
     const others = hist.filter(x => x.rowId !== id);
     const before = others.filter(x => (x.when || 0) <= myWhen), after = others.filter(x => (x.when || 0) > myWhen);
     const pill = `<select class="pg-sel ps-pill t-${tone}" aria-label="${esc(label)} status" title="${esc(G.STATUS_LABEL[v.status])}" onchange="pgChannel(${jsq(id)},${jsq(key)},this.value)">${opts}</select>`;
-    return cell(v.due || v.linkMissing || lateDay ? 'hot' : '', `${histLines(before)}${pill}${sub(h)}${voiceTag(t, key) ? `<div class="ps-sub">${voiceTag(t, key)}</div>` : ''}${histLines(after)}`);
+    return cell(v.due || v.linkMissing || lateDay ? 'hot' : '', `${histLines(before)}${pill}${sub(h)}${voiceTag(t, key) || reviewTag(t, key) ? `<div class="ps-sub">${[voiceTag(t, key), reviewTag(t, key)].filter(Boolean).join(' ')}</div>` : ''}${histLines(after)}`);
   }
   if (key === 'acres99' && isSer(t)) return cell('ps-orig', '<span class="ps-faint">Not for a series</span>');
   if (t.repostOf) {
@@ -1345,7 +1345,7 @@ function seriesBlock(s, t0) {
       : cur.status === 'yet' && cur.day ? `<span class="${lateDay ? 'ps-bad' : 'ps-planned'}">Plan ${esc(G.dayLabel(cur.day))}</span>` : cur.status === 'na' ? '<span class="ps-faint">N/A</span>' : '<span class="ps-faint">To schedule</span>';
     const act = cur.status === 'live' || cur.status === 'na' ? '' : `<button type="button" class="tk-link" onclick="pgChannel(${jsq(s.id)},${jsq(c.key)},'scheduled')">${cur.status === 'scheduled' ? 'Reschedule' : 'Schedule'}</button>`;
     const others = h.filter(x => x.rowId !== s.id);
-    return `<div class="sr-ch${cur.due || lateDay || cur.linkMissing ? ' hot' : ''}"><span class="sr-chn">${chLabel(c.key, c.label)}</span><span class="sr-chs">${state}${voiceTag(s, c.key) ? ' ' + voiceTag(s, c.key) : ''}</span>${act}${others.length ? histLines(others) : ''}</div>`;
+    return `<div class="sr-ch${cur.due || lateDay || cur.linkMissing ? ' hot' : ''}"><span class="sr-chn">${chLabel(c.key, c.label)}</span><span class="sr-chs">${state}${voiceTag(s, c.key) ? ' ' + voiceTag(s, c.key) : ''}${reviewTag(s, c.key) ? ' ' + reviewTag(s, c.key) : ''}</span>${act}${others.length ? histLines(others) : ''}</div>`;
   }).join('');
   const w = s.website;
   const web = `<div class="sr-ch"><span class="sr-chn">3 PIN website</span><span class="sr-chs">${w.status === 'posted' ? (w.url ? `<a class="ps-link" href="${href(w.url)}" target="_blank" rel="noopener">Posted ↗</a>` : '<span class="ps-bad">Posted, no link</span>') : w.status === 'na' ? '<span class="ps-faint">N/A</span>' : '<span class="ps-faint">Not posted</span>'}</span>
@@ -1406,7 +1406,7 @@ function channelRow(t, c) {
   return `<div class="pg-ch${v.due || v.linkMissing || lateDay ? ' hot' : ''}">
     <span class="pg-ch-n">${chLabel(c.key, c.label)}</span>
     <select class="pg-sel s-${v.status}" aria-label="${esc(c.label)} status" onchange="pgChannel(${jsq(t.id)},${jsq(c.key)},this.value)">${opts}</select>
-    <span class="pg-ch-i">${info}${voiceTag(t, c.key) ? ' ' + voiceTag(t, c.key) : ''}${finalTag(t, c.key) ? ' ' + finalTag(t, c.key) : ''}${v.status === 'live' && v.at ? `<span class="pg-sub"> planned ${esc(fmt(v.at))}</span>` : ''}</span>
+    <span class="pg-ch-i">${info}${voiceTag(t, c.key) ? ' ' + voiceTag(t, c.key) : ''}${reviewTag(t, c.key) ? ' ' + reviewTag(t, c.key) : ''}${finalTag(t, c.key) ? ' ' + finalTag(t, c.key) : ''}${v.status === 'live' && v.at ? `<span class="pg-sub"> planned ${esc(fmt(v.at))}</span>` : ''}</span>
   </div>`;
 }
 function listingRow(t, l) {
@@ -1636,7 +1636,7 @@ function openDlg(kind, id, key) {
     title = `Schedule ${chan.label}`;
     body = `<p class="tk-hint" style="margin-top:0">${nm}${dayBase ? ' · planned ' + esc(G.dayLabel(dayBase)) : ''}</p>
       <label for="pgAt">Date and time it goes out</label><div class="pg-when"><input id="pgAt" type="date" value="${localInput(start).slice(0, 10)}"><select id="pgAtTime" aria-label="Time it goes out">${G.timeOptions(localInput(start).slice(11))}</select></div>
-      <p class="tk-hint">It shows as <b>Due</b> when the time passes. It becomes <b>Posted live</b> only when you confirm it.</p>${gateHtml(t, 'schedule', key)}${c && c.status === 'scheduled' ? `
+      <p class="tk-hint">It shows as <b>Due</b> when the time passes. It becomes <b>Posted live</b> only when you confirm it.</p>${gateHtml(t, 'schedule', key)}${reviewWarnHtml(t, key)}${c && c.status === 'scheduled' ? `
       <div class="pg-unsched">
         <div class="pg-unsched-t">Scheduled for <b>${esc(fmt(c.at))}</b> — not going ahead?</div>
         <div class="pg-unsched-b"><button type="button" class="tk-btn sm" onclick="pgUnschedule('yet')">Cancel this schedule</button><button type="button" class="tk-btn sm ghost" onclick="pgUnschedule('na')">Won't post (N/A)</button></div>
@@ -1655,7 +1655,7 @@ function openDlg(kind, id, key) {
       <p class="tk-hint" style="margin-top:4px">Now, unless it went out earlier — then pick when.</p>
       <label for="pgUrl">Link to the live post</label><input id="pgUrl" type="url" value="${esc((c && c.url) || '')}" placeholder="Open the post, copy its link and paste it here" oninput="pgCheckUrl()">
       <div class="pg-pasterow"><button type="button" class="tk-btn sm" onclick="pgPasteLink()"><i class="fa-regular fa-clipboard" aria-hidden="true"></i> Paste copied link</button><span id="pgUrlHint" class="pg-urlhint" role="status"></span></div>
-      <p class="tk-hint warn">You can confirm without the link, but it stays flagged <b>Live — link not shared</b> until you add it.</p>${already ? '' : gateHtml(t, 'live', key)}`;
+      <p class="tk-hint warn">You can confirm without the link, but it stays flagged <b>Live — link not shared</b> until you add it.</p>${already ? '' : gateHtml(t, 'live', key) + reviewWarnHtml(t, key)}`;
     save.textContent = already ? 'Save' : 'Confirm posted';
   } else if (kind === 'link') {
     const c = t.channels && t.channels[key];
@@ -1926,6 +1926,30 @@ function gateFor(t, action, key) {
   const k = api.cutOfChannel(l, key);
   const g = postGate({ id: l.id, edit: api.cutEdit(l, k), source: l.source, createdAt: l.createdAt || 0 }, action, api.edCtx ? api.edCtx(l, k) : null);
   return g.ok ? g : { ...g, text: `${api.cutLabel(l, k)}: ${g.text}` };
+}
+// The video review (board, Settings → Video approval): never holds a post back — owner, 15 Dec 2026:
+// an unapproved video can be scheduled, with a warning. Nothing with no approvers set.
+function reviewOfPost(t, key) {
+  const l = t ? listingOf(rootOf(t)) : null, api = window.trackApi;
+  return l && api && api.reviewOf ? api.reviewOf(l, key) : null;
+}
+function reviewWarnHtml(t, key) {
+  const r = reviewOfPost(t, key);
+  if (!r || r.state === 'approved') return '';
+  const why = r.state === 'waiting' ? `The video is waiting for ${esc(r.who)} to approve it.` : r.state === 'changes' ? 'Changes were asked on the video and it has not been approved since.'
+    : r.state === 'stale' ? 'The video was edited again after it was approved.' : `The video has not been sent to ${esc(r.who)} for approval.`;
+  return `<div class="pg-gate pg-rv-warn" role="note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <b>Not approved yet.</b> ${why} You can still go ahead.</div>`;
+}
+function reviewTag(t, key) {
+  const r = reviewOfPost(t, key);
+  if (!r) return '';
+  // Already posted: the warning is about going live, so a live post (most from before approvals) is not flagged.
+  const live = t && t.channels && t.channels[key] && t.channels[key].status === 'live';
+  if (live && r.state !== 'approved') return '';
+  return r.state === 'approved' ? '<span class="pg-rv ok" title="Video approved (from the board)">✓ Approved</span>'
+    : r.state === 'waiting' ? `<span class="pg-rv wait" title="Waiting for ${esc(r.who)} to approve (from the board)">In review</span>`
+    : r.state === 'changes' || r.state === 'stale' ? `<span class="pg-rv no" title="Sent back with changes, not approved since (from the board)">Changes asked</span>`
+    : `<span class="pg-rv no" title="Edited, never sent to ${esc(r.who)} for approval (from the board)">Not sent for review</span>`;
 }
 function gateHtml(t, action, key) {
   const g = gateFor(t, action, key);

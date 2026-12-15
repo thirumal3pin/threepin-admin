@@ -139,6 +139,7 @@
     if (item.kind === 'reply') return 'reply:' + item.lead.id + ':' + item.at;
     if (item.kind === 'meeting') return 'meeting:' + item.meeting.id;
     if (item.kind === 'vo') return 'vo:' + item.x.id;
+    if (item.kind === 'rv') return 'rv:' + item.x.id + ':' + item.k + ':' + item.at;
     return '';
   }
   function ago(ts) {
@@ -222,13 +223,15 @@
   // which voice-overs are waiting is track-assets/voiceover.js, the same reading the board uses. A
   // voice-over is asked for by the editor once the rough cut is ready — only then is it the voice-over
   // person's (Settings → Configurations on Shoot & Media). Everyone sees them; theirs are marked.
-  var vo = { listings: [], stages: [], by: '', email: '' };
+  var vo = { listings: [], stages: [], by: '', email: '', approvers: [] };
   function redraw() { if (typeof currentView !== 'undefined' && currentView === 'today' && window.renderTodayView) window.renderTodayView(); }
   window.applyTrackTaskListings = function (list) { vo.listings = list || []; redraw(); };
   window.applyTrackTaskStages = function (list) { vo.stages = list || []; redraw(); };
   window.applyTrackTaskConfig = function (cfg) {
     var b = String((cfg && cfg.voiceBy) || '').trim(), e = String((cfg && cfg.voiceByEmail) || '').trim().toLowerCase();
-    if (b !== vo.by || e !== vo.email) { vo.by = b; vo.email = e; redraw(); }
+    var ap = (cfg && Array.isArray(cfg.approvers) ? cfg.approvers : []).filter(function (a) { return a && a.name; });
+    var apSame = JSON.stringify(ap) === JSON.stringify(vo.approvers);
+    if (b !== vo.by || e !== vo.email || !apSame) { vo.by = b; vo.email = e; vo.approvers = ap; redraw(); }
   };
   var VO_SHORT = { igStory: 'Story', igReel: 'Reel', fbReel: 'FB Reel', yt: 'YouTube', collab: 'Collab', ads: 'Ads', all: 'Video' };
   // By email when Settings has it (picked from the team); by name otherwise.
@@ -243,6 +246,39 @@
     return V.voTasks(vo.listings, vo.stages, { asked: true }).map(function (t) {
       return { kind: 'vo', x: t.x, left: t.left, at: t.at, mine: me, lead: null };
     });
+  }
+  // ── Shoot & Media: video approval (track-assets/video-review.js) ──
+  // The editor sends a draft's Drive link for review; anyone on the approvers list (Settings →
+  // Configurations → Video approval) approves it or asks for changes, on the card. Here only for
+  // those it concerns: the approvers see every draft waiting (theirs to do); whoever sent a draft
+  // sees it waiting, and — theirs to do — the changes asked on it.
+  function rvIsMe() {
+    var R = window.trackVR;
+    return !!(R && vo.approvers.length && R.isApprover(vo.approvers, '', currentUserEmail));
+  }
+  function sentByMe(t) {
+    var R = window.trackVR;
+    return !!(R && t.last && t.last.by && R.isApprover([{ name: t.last.by, email: '' }], '', currentUserEmail));
+  }
+  // Changes asked go to whoever sent the draft and to the cut's editor (someone may send on their behalf).
+  function editedByMe(t) {
+    var R = window.trackVR, E = window.trackEF;
+    var by = E && E.cutEdit ? (E.cutEdit(t.x, t.k) || {}).by : '';
+    return !!(R && by && R.isApprover([{ name: by, email: '' }], '', currentUserEmail));
+  }
+  function reviews() {
+    var R = window.trackVR;
+    if (!R || !vo.approvers.length) return [];
+    var me = rvIsMe();
+    var waiting = R.reviewTasks(vo.listings, vo.stages).filter(function (t) { return me || sentByMe(t); });
+    var changes = R.reviewTasks(vo.listings, vo.stages, { changes: true }).filter(function (t) { return sentByMe(t) || editedByMe(t); });
+    return waiting.map(function (t) { return { kind: 'rv', state: 'waiting', x: t.x, k: t.k, last: t.last, round: t.round, at: t.at, mine: me, lead: null }; })
+      .concat(changes.map(function (t) { return { kind: 'rv', state: 'changes', x: t.x, k: t.k, last: t.last, round: t.round, at: t.at, mine: true, lead: null }; }))
+      .sort(function (a, b) { return a.at - b.at; });
+  }
+  function approverNames() {
+    var n = vo.approvers.map(function (a) { return a.name; });
+    return n.length <= 2 ? n.join(' or ') : n.slice(0, -1).join(', ') + ' or ' + n[n.length - 1];
   }
   function cardTitle(x) {
     return String(x.title || x.seriesName || x.propertyCode || 'A property');
@@ -357,6 +393,22 @@
         + field('Note', notes)
         + field('Who makes it', vo.by || 'Not set — Shoot & Media → Settings → Configurations')
         + '<div class="td-f"><dt>When it is made</dt><dd>Tick <b>V/O made</b> on the card in Shoot &amp; Media.</dd></div>';
+    } else if (item.kind === 'rv') {
+      var rx = item.x, rl = item.last, outlet = VO_SHORT[item.k] || item.k, chg = item.state === 'changes';
+      var when = function (t) { return new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); };
+      if (item.mine) cls += ' is-mine';
+      head = '<span class="td-time td-time-ask">Video' + (item.mine ? mineMark(true) : '') + '</span>'
+        + '<span class="td-main"><span class="td-what">' + (chg ? 'Changes asked on the video — ' : item.mine ? 'Approve the video — ' : 'Waiting for approval — ') + '<b>' + esc(outlet) + '</b>' + (item.round > 1 ? ' · round ' + item.round : '') + '</span>'
+        + '<span class="td-who">' + esc(cardTitle(rx)) + (rx.propertyCode && cardTitle(rx) !== rx.propertyCode ? ' · ' + esc(rx.propertyCode) : '')
+        + (chg ? ' · by ' + esc(rl.decidedBy || '—') + ' · ' + esc(ago(rl.decidedAt)) : (rl.by ? ' · sent by ' + esc(rl.by) : '') + ' · ' + esc(ago(rl.at))) + '</span></span>';
+      body = chg
+        ? field('Changes to make', rl.reply) + field('Asked', (rl.decidedBy ? rl.decidedBy + ', ' : '') + when(rl.decidedAt))
+          + '<div class="td-f"><dt>Then</dt><dd>Make the changes, put the new draft in Drive and tap <b>Send again</b> on the card.</dd></div>'
+        : field('Video', outlet + (item.round > 1 ? ' — round ' + item.round + ', after changes' : ''))
+          + field('Sent', (rl.by ? rl.by + ', ' : '') + when(rl.at))
+          + field('What to look at', rl.note)
+          + field('Who approves', approverNames())
+          + (item.mine ? '<div class="td-f"><dt>To decide</dt><dd><b>Review it</b>: approve it, or say what to change.</dd></div>' : '');
     } else if (item.kind === 'meeting') {
       var m = item.meeting;
       var ANS = { accepted: 'you are coming', declined: 'you said no', tentative: 'you said maybe', needsAction: 'you have not answered' };
@@ -445,8 +497,10 @@
     var acts = '<div class="td-acts">' + answer
       // A meeting has no lead to open. It opens in the calendar, which is
       // where it can be answered.
-      + (item.kind === 'vo'
-          ? '<a class="td-act go" href="propertytrack.html?listing=' + encodeURIComponent(item.x.id) + '">Open the card</a>'
+      + (item.kind === 'rv' && item.last.link ? '<a class="td-act" href="' + esc(item.last.link) + '" target="_blank" rel="noopener noreferrer">Watch the draft ↗</a>' : '')
+      + (item.kind === 'vo' || item.kind === 'rv'
+          ? '<a class="td-act go" href="propertytrack.html?listing=' + encodeURIComponent(item.x.id) + (item.kind === 'rv' ? '&amp;review=' + encodeURIComponent(item.k) : '') + '">'
+            + (item.kind !== 'rv' ? 'Open the card' : item.state === 'changes' ? 'Send again' : item.mine ? 'Review it' : 'Open the review') + '</a>'
           : item.kind === 'meeting'
           ? '<button type="button" class="td-act" onclick="PinToday.openMeeting(\'' + id + '\')">Open it</button>'
           : '<button type="button" class="td-act" onclick="openDetail(\'' + id + '\')">Open lead</button>')
@@ -497,6 +551,8 @@
         if (it.mine) { mine++; if (!it.meta.info) waiting++; }
       } else if (it.kind === 'vo') {
         if (it.mine) mine++;
+      } else if (it.kind === 'rv') {
+        if (it.mine) { mine++; waiting++; }
       } else if (it.kind === 'task') {
         mine++;
       }
@@ -594,9 +650,11 @@
     if (window.crmFirebase && window.crmFirebase.watchTrackTasks) window.crmFirebase.watchTrackTasks();
     var vos = voiceOvers();
     var showVos = vos.length || voIsMe();
+    var rvs = reviews(), showRvs = rvs.length || rvIsMe();
+    if (!showRvs && tview === 'rvs') tview = 'all';
     var meetWait = meetings.filter(function (m) { return m.meeting.mine === 'needsAction'; }).length;
     if (!showVos && tview === 'vos') tview = 'all';
-    var total = meetings.length + asks.length + mytasks.length + (voIsMe() ? vos.length : 0);
+    var total = meetings.length + asks.length + mytasks.length + (voIsMe() ? vos.length : 0) + rvs.filter(function (r) { return r.mine; }).length;
     var me = person(currentUserEmail);
 
     var summary;
@@ -607,6 +665,8 @@
       if (meetings.length) bits.push(meetings.length + (meetings.length === 1 ? ' meeting' : ' meetings'));
       if (asks.length) bits.push(asks.length + (asks.length === 1 ? ' thing asked of you' : ' things asked of you'));
       if (vos.length && voIsMe()) bits.push(vos.length + (vos.length === 1 ? ' voice-over' : ' voice-overs') + ' to make');
+      var rvMine = rvs.filter(function (r) { return r.mine; }).length;
+      if (rvMine) bits.push(rvMine + (rvMine === 1 ? ' video' : ' videos') + ' to approve or change');
       summary = bits.join(' · ');
     }
     function tile(key, n, label, sub, cls) {
@@ -618,6 +678,7 @@
       + tile('meetings', meetings.length, 'Meetings', meetWait ? meetWait + ' to answer' : meetings.length ? 'all answered' : 'none ' + spanWord(), meetWait ? 'warn' : '')
       + tile('asks', asks.length, 'Asked of me', asks.length ? '@-mentions in notes' : 'nobody waiting', asks.length ? 'warn' : '')
       + (showVos ? tile('vos', vos.length, 'Voice-overs', vos.length ? 'to make' : 'none asked') : '')
+      + (showRvs ? tile('rvs', rvs.length, 'Videos', rvs.length ? (rvIsMe() ? 'to approve' : 'in review') : 'none waiting', rvs.some(function (r) { return r.mine; }) ? 'warn' : '') : '')
       // The bridge to My Day: the clients' work, listed there.
       + '<a class="td-tile day" href="myday.html"><b>→</b><span class="td-tile-l">My Day</span><small>calls, visits, approvals</small></a>';
     var show = function (k) { return tview === 'all' || tview === k || (k === 'tasks' && tview === 'late'); };
@@ -646,6 +707,8 @@
       // Shoot & Media: shown to the voice-over person always, to everyone else while there are some.
       + (showVos && show('vos') ? sectionHtml('vos', 'Voice-overs to make', 'Asked for by the editor once the rough cut is ready'
           + (vo.by ? ' — ' + vo.by + '\u2019s to make' : '') + '. Oldest ask first.', vos, 'No voice-over asked for.') : '')
+      + (showRvs && show('rvs') ? sectionHtml('rvs', 'Video approval', 'Drafts sent for review — ' + approverNames()
+          + ' approves or asks for changes; changes asked go back to whoever sent it. Oldest first.', rvs, 'No video waiting for approval.') : '')
       + '</div>';
   };
 })();

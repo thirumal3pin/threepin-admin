@@ -48,5 +48,9 @@ const MON = mondayOf(NOW), p = parsePlan('Youtube - T nagar series', MON);
 check('Plan lines that say series: a series by default', isSeries(planRows(p.items, MON, [], NOW, '')[0]));
 check('…a plain line when switched off', !isSeries(planRows(p.items, MON, [], NOW, '', { autoSeries: false })[0]));
 
+check('Approvers: none by default', JSON.stringify(normalizeConfig({}).approvers) === '[]');
+check('…kept by name with email, one per name, cleaned', JSON.stringify(normalizeConfig({ approvers: [{ name: ' Swami ', email: 'SWAMI@x.in' }, { name: 'swami' }, 'Thirumal', null, { name: '' }] }).approvers)
+  === JSON.stringify([{ name: 'Swami', email: 'swami@x.in' }, { name: 'Thirumal', email: '' }]));
+
 console.log(failed ? `\n${failed} failure(s)` : '\nAll good.');
 process.exit(failed ? 1 : 0);

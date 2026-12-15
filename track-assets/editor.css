@@ -228,3 +228,62 @@
 .ed-board-empty { opacity: .55; }
 @media (max-width: 760px) { .ed-none { margin-inline: 12px; } }
 .ed-board-empty .tk-col.ed-empty { min-height: 0; height: 168px; }
+
+/* ── Video review (Settings → Video approval) — on the Editor cards, the card page, the sheet
+      and its dialog. Hue carries the state and the words say it too: blue waiting, amber changes
+      asked or not sent yet, green approved. Red only in Posting's warning before it goes out. ── */
+.ed-rv {
+  display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 2px 0;
+  padding: 5px 8px; border: 0; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 1.35; text-align: start;
+  background: var(--bg2); color: var(--ink2);
+}
+.ed-rv .ed-i { margin-top: 2px; color: inherit; }
+.ed-rv-t { min-width: 0; }
+.ed-rv-q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--ink); }
+.ed-rv:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ed-rv.wait { background: light-dark(#EAF1FD, #172338); color: light-dark(#1D4ED8, #93B4F5); }
+.ed-rv.chg, .ed-rv.warn { background: var(--amber-bg); color: var(--brand-ink); }
+.ed-rv.ok { background: var(--green-bg, color-mix(in srgb, var(--green) 12%, var(--card))); color: var(--green); }
+.ed-rv.no { background: var(--amber-bg); color: var(--brand-ink); }
+.ed-rv:hover { filter: brightness(.97); }
+.ed-rv.in-row { width: auto; align-self: flex-start; margin-top: 4px; }
+.ed-note { display: inline-flex; align-items: center; gap: 5px; flex: 1 1 auto; font-size: 12px; font-weight: 600; color: light-dark(#1D4ED8, #93B4F5); }
+.ed-rv-n { color: light-dark(#1D4ED8, #93B4F5); font-weight: 600; }
+.sh-rv { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; border-radius: 99px; padding: 1px 7px; }
+.sh-rv.ok { color: var(--green); background: var(--green-bg, color-mix(in srgb, var(--green) 12%, var(--card))); }
+.sh-rv.wait { color: light-dark(#1D4ED8, #93B4F5); background: light-dark(#EAF1FD, #172338); }
+.sh-rv.chg { color: var(--brand-ink); background: var(--amber-bg); }
+.sh-rv.no { color: var(--brand-ink); background: var(--amber-bg); }
+@media (pointer: coarse) { .ed-rv { min-height: 36px; align-items: center; } .ed-rv .ed-i { margin-top: 0; } }
+
+/* The dialog: a native modal <dialog> holding the page's usual dialog box. */
+/* margin: auto puts it back in the middle — the page's reset sets every margin to 0. */
+dialog.rv-dlg { margin: auto; padding: 0; border: 0; background: transparent; color: inherit; width: min(540px, calc(100vw - 32px)); max-width: none; max-height: none; overflow: visible; }
+dialog.rv-dlg:modal { overscroll-behavior: contain; }
+dialog.rv-dlg::backdrop { background: rgb(0 0 0 / .45); overflow: hidden; overscroll-behavior: contain; }
+.rv-box { max-width: none; max-height: 88dvh; }
+.rv-box .tk-box-body { overflow-y: auto; overscroll-behavior: contain; }
+.tk-box-body textarea { width: 100%; font: inherit; font-size: 13.5px; line-height: 1.45; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--r1); background: var(--card); color: var(--ink); resize: vertical; }
+.rv-now { display: grid; gap: 8px; padding: 12px; margin-bottom: 4px; border-radius: 10px; background: var(--bg2); }
+.rv-nh { font-size: 13px; color: var(--ink2); }
+.rv-open { justify-self: start; text-decoration: none; }
+.rv-note { font-size: 13px; color: var(--ink); white-space: pre-wrap; }
+.rv-ask { padding: 10px 12px; margin-bottom: 6px; border-radius: 10px; background: var(--amber-bg); color: var(--ink); }
+.rv-ak { display: flex; gap: 6px; align-items: baseline; font-size: 13px; color: var(--brand-ink); }
+.rv-reply { margin-top: 4px; font-size: 13px; color: var(--ink); white-space: pre-wrap; }
+.rv-hist { margin-top: 14px; }
+.rv-hk { font-size: 12px; font-weight: 600; color: var(--ink3); margin-bottom: 4px; }
+.rv-list { list-style: none; margin: 0; padding: 0; }
+.rv-r { padding: 9px 0; border-top: 1px solid var(--border); display: grid; gap: 4px; font-size: 12.5px; }
+.rv-rh { color: var(--ink2); }
+.rv-rh a { color: var(--brand-ink); }
+.rv-dec { display: block; }
+.rv-dec .fa-solid { margin-inline-end: 5px; }
+.rv-dec.ok { color: var(--green); }
+.rv-dec.chg { color: var(--brand-ink); }
+.rv-dec.wait { color: light-dark(#1D4ED8, #93B4F5); }
+.rv-box .tk-box-ftr { flex-wrap: wrap; }
+
+.rv-self { display: flex; gap: 6px; align-items: baseline; color: var(--ink2); margin: 0 0 4px; }
+.ed-rv.ok .ed-rv-q { color: var(--ink2); font-weight: 400; }

@@ -55,9 +55,9 @@ window.trackAuth = { login: async () => {}, logout: async () => {}, getTenantId:
 setTimeout(() => {
   window.onTrackAuthChange({ email: 'thirumal@threepin.in' }, '${T}');
   window.applyTrackTeamSnapshot(${JSON.stringify(FX.team || {})});
-  window.applyTrackConfigSnapshot(${JSON.stringify(FX.trackConfig || {})});
+  window.applyTrackConfigSnapshot(window.__cfg || ${JSON.stringify(FX.trackConfig || {})});
   window.applyTrackPipelineSnapshot(${JSON.stringify(FX.stages)});
-  window.applyListingsSnapshot(${JSON.stringify(FX.listings)});
+  window.applyListingsSnapshot(window.__listings || ${JSON.stringify(FX.listings)});
   if (window.applyPostingSnapshot) window.applyPostingSnapshot(${JSON.stringify(FX.posts || [])});
   window.applyTrackLeadsSnapshot([]);
   window.__ready = true;
@@ -74,6 +74,8 @@ async function open(viewport, opts = {}) {
   await ctx.addInitScript(([layout, dark]) => {
     try { localStorage.clear(); localStorage.setItem('track.mode', 'editor'); localStorage.setItem('track.edLayout', layout); if (dark) localStorage.setItem('crmTheme', 'dark'); } catch (e) {}
   }, [opts.layout || 'board', !!opts.dark]);
+  // A page opened with its own settings or cards (the video review's link test).
+  if (opts.cfg || opts.listings) await ctx.addInitScript(([c, l]) => { if (c) window.__cfg = c; if (l) window.__listings = l; }, [opts.cfg || null, opts.listings || null]);
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`${viewport.width}px: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|Firestore|firebase/i.test(m.text())) errors.push(`${viewport.width}px console: ${m.text()}`); });
@@ -87,7 +89,7 @@ async function open(viewport, opts = {}) {
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ contentType: TYPES[extname(file)] || 'application/octet-stream', body: readFileSync(file) });
   });
-  await page.goto('http://track.local/propertytrack.html');
+  await page.goto('http://track.local/propertytrack.html' + (opts.query || ''));
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
   await page.evaluate(() => setBoardMode('editor'));
   await page.waitForTimeout(400);
@@ -285,6 +287,107 @@ if (!process.argv[3]) {
   await page.click('.ed-card[data-id="e5"][data-cut="igReel"]');
   await page.waitForTimeout(400);
   ok('card page: final video link on a finished edit', await page.$$eval('#dpEdit [onclick*="edFinalLink"]', b => b.length) >= 1);
+  await page.context().close();
+}
+
+// ── Video review (Settings → Video approval): send a draft, ask for changes, send again, approve.
+//    Made-up cards only. Signed in as Thirumal: first not an approver, then one. ──
+if (!process.argv[3]) {
+  console.log('Video review');
+  for (const [name, vp, opts] of [['desk', { width: 1440, height: 900 }, {}], ['phone', { width: 390, height: 844 }, { touch: true }]]) {
+    const page = await open(vp, opts);
+    const cfg = ap => page.evaluate(c => window.applyTrackConfigSnapshot(c), { ...FX.trackConfig, approvers: ap });
+    const card = '.ed-card[data-id="e4"][data-cut="igReel"]';
+    const goText = () => page.$eval(`${card} .ed-go`, b => b.textContent.trim()).catch(() => '');
+    ok(`${name}: no approvers — no review anywhere`, !await page.$('.ed-rv') && await goText() === 'Edit done');
+    await page.evaluate(c => window.applyTrackConfigSnapshot(c), { ...FX.trackConfig, approvers: [{ name: 'Swami', email: 'swami@threepin.in' }], approversSince: Date.now() - 3600000 });
+    await page.waitForTimeout(250);
+    ok(`${name}: switched on today — a video finished before is not flagged`, !await page.$('.ed-card[data-id="e5"] .ed-rv'));
+    await cfg([{ name: 'Swami', email: 'swami@threepin.in' }]);
+    await page.waitForTimeout(250);
+    ok(`${name}: approvers set — the cut being edited offers "Send for review"`, await goText() === 'Send for review', await goText());
+    ok(`${name}: …a finished video never sent says "Not sent for review"`, (await page.$eval('.ed-card[data-id="e5"] .ed-rv.no', b => b.textContent).catch(() => '')).includes('Not sent for review'));
+    await page.click(`${card} .ed-more`); await page.waitForTimeout(80);
+    ok(`${name}: …"Edit done" is still under ⋯`, await page.$$eval('#tkMoveMenu .tk-move-a', bs => bs.some(b => b.textContent.trim() === 'Edit done')));
+    await page.keyboard.press('Escape');
+    await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
+    ok(`${name}: Send opens the review dialog`, await page.$eval('#rvModal', m => m.open && m.matches(':modal')));
+    await page.screenshot({ path: `${OUT}/rv-${name}-send.png` });
+    await page.click('#rvFtr .tk-btn.primary'); await page.waitForTimeout(80);
+    ok(`${name}: …a link is needed`, (await page.$eval('#rvErr', e => e.textContent)).length > 0);
+    await page.fill('#rvLink', 'https://drive.google.com/file/d/draft1/view');
+    await page.fill('#rvNote', 'New intro');
+    await page.click('#rvFtr .tk-btn.primary'); await page.waitForTimeout(300);
+    ok(`${name}: sent — the card says In review`, !!await page.$(`${card} .ed-rv.wait`));
+    ok(`${name}: …not an approver: no Review button, "Waiting for approval"`, await goText() === '' && !!await page.$(`${card} .ed-note`));
+    await cfg([{ name: 'Swami', email: 'swami@threepin.in' }, { name: 'Thirumal', email: 'thirumal@threepin.in' }]);
+    await page.waitForTimeout(250);
+    ok(`${name}: as an approver — "Review" on the card`, await goText() === 'Review', await goText());
+    ok(`${name}: …and "1 for you to review" in the summary`, (await page.$eval('.ed-rv-n', b => b.textContent).catch(() => '')).includes('1 for you to review'));
+    await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
+    ok(`${name}: deciding on your own draft says so`, !!await page.$('#rvBody .rv-self'));
+    await page.screenshot({ path: `${OUT}/rv-${name}-decide.png` });
+    ok(`${name}: the review dialog sits in the middle of the screen`, await page.evaluate(() => { const r = document.getElementById('rvModal').getBoundingClientRect(); return Math.abs(r.top - (innerHeight - r.bottom)) < 4; }));
+    await page.click('#rvFtr .tk-btn:not(.primary):not(.ghost)'); await page.waitForTimeout(80);
+    ok(`${name}: asking for changes needs the changes`, (await page.$eval('#rvErr', e => e.textContent)).length > 0);
+    await page.fill('#rvReply', 'Music lower. Cut the corridor shot at 0:12.');
+    await page.click('#rvFtr .tk-btn:not(.primary):not(.ghost)'); await page.waitForTimeout(300);
+    ok(`${name}: changes asked — on the card, and "Send again"`, !!await page.$(`${card} .ed-rv.chg`) && await goText() === 'Send again', await goText());
+    await page.screenshot({ path: `${OUT}/rv-${name}-changes.png` });
+    await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
+    ok(`${name}: …the changes show when sending again`, (await page.$eval('#rvBody', b => b.textContent)).includes('Music lower'));
+    await page.fill('#rvLink', 'https://drive.google.com/file/d/draft2/view');
+    await page.click('#rvFtr .tk-btn.primary'); await page.waitForTimeout(300);
+    await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
+    ok(`${name}: round 2 — the earlier round listed`, (await page.$eval('#rvBody', b => b.textContent)).includes('Round 1'));
+    await page.click('#rvFtr .tk-btn.primary'); await page.waitForTimeout(350);
+    ok(`${name}: approved — the cut is Edit done, and says Approved`, !!await page.$(`.ed-done ${card} .ed-rv.ok`));
+    ok(`${name}: …the approved draft is its final video`, await page.evaluate(() => window.trackApi.finalLinkOf(window.trackApi.listings().find(l => l.id === 'e4'), 'igReel')?.url) === 'https://drive.google.com/file/d/draft2/view');
+    ok(`${name}: Posting reads it: approved, and the unapproved Story flagged`, await page.evaluate(() => { const A = window.trackApi, L = id => A.listings().find(l => l.id === id); return A.reviewOf(L('e4'), 'igReel').state === 'approved' && A.reviewOf(L('e5'), 'igStory').state === ''; }));
+    await page.screenshot({ path: `${OUT}/rv-${name}-approved.png`, fullPage: name === 'phone' });
+    // The card page: the line and the rounds.
+    await page.click(`${card} .ed-rv.ok`); await page.waitForTimeout(200);
+    ok(`${name}: the Approved line opens the rounds, nothing to send`, (await page.$eval('#rvTitle', e => e.textContent)).startsWith('Approved') && !await page.$('#rvLink'));
+    await page.evaluate(() => closeReview());
+    await page.evaluate(() => openEdDetail('e4')); await page.waitForTimeout(400);
+    ok(`${name}: card page shows the review`, !!await page.$('#dpEdit .ed-rv.ok'));
+    await page.screenshot({ path: `${OUT}/rv-${name}-cardpage.png` });
+    await page.click('#dpEdit .ed-rv.ok'); await page.waitForTimeout(150);
+    ok(`${name}: the review opens over the card page, focus inside it`, await page.$eval('#rvModal', d => d.open && d.contains(document.activeElement)));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    ok(`${name}: Escape closes the review, not the card page under it`, !await page.$eval('#rvModal', d => d.open) && await page.$eval('#dp', d => d.classList.contains('open')));
+    ok(`${name}: …and focus goes back to the line that opened it`, await page.evaluate(() => !!document.activeElement && document.activeElement.classList.contains('ed-rv')));
+    await page.evaluate(() => closeDetail()); await page.waitForTimeout(150);
+    // Posting, with the flags.
+    await page.evaluate(() => toggleView('posting')); await page.waitForTimeout(500);
+    for (const m of ['cards', 'sheet']) {
+      await page.evaluate(m => pgMode(m), m); await page.waitForTimeout(400);
+      ok(`${name}: Posting (${m}) flags "Not sent for review" — only on edited videos not live anywhere`, await page.$$eval('.pg-rv.no', bs => bs.length) === 3, await page.$$eval('.pg-rv.no', bs => bs.map(b => b.textContent).join('|')));
+      await page.screenshot({ path: `${OUT}/rv-${name}-posting-${m}.png`, fullPage: true });
+    }
+    await page.evaluate(() => pgPlanPost('e5', 'igStory')); await page.waitForTimeout(400);
+    ok(`${name}: scheduling an unapproved video warns, and does not block`, !!await page.$('.pg-rv-warn'));
+    await page.screenshot({ path: `${OUT}/rv-${name}-posting-dialog.png` });
+    await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+    // Settings.
+    await page.evaluate(() => toggleView('settings')); await page.waitForTimeout(300);
+    const sec = await page.$$eval('.cf-wrap section, .cf-wrap .cf-sec', ss => ss.map(s => s.textContent).find(t => t.includes('Video approval')) || '');
+    ok(`${name}: Settings lists the approvers`, sec.includes('Swami') && sec.includes('Thirumal'));
+    await page.evaluate(() => { const h = [...document.querySelectorAll('.cf-wrap *')].find(e => e.children.length === 0 && e.textContent.trim() === 'Video approval'); if (h) h.scrollIntoView(); });
+    await page.screenshot({ path: `${OUT}/rv-${name}-settings.png` });
+    await page.context().close();
+  }
+}
+
+// The link from My Tasks ("Review it"): the card opens with its review over it.
+if (!process.argv[3]) {
+  const ls = FX.listings.map(l => (l.id === 'e4' ? { ...l, cutReview: { igReel: { rounds: [{ link: 'https://drive.google.com/file/d/d9/view', at: Date.now() - 3600000, by: 'Rajesh' }] } } } : l));
+  const page = await open({ width: 390, height: 844 }, { touch: true, query: '?listing=e4&review=igReel', listings: ls,
+    cfg: { ...FX.trackConfig, approvers: [{ name: 'Thirumal', email: 'thirumal@threepin.in' }] } });
+  await page.waitForTimeout(900);
+  ok('My Tasks link: the card opens with "Review the draft" over it', await page.$eval('#rvModal', d => d.open).catch(() => false)
+    && (await page.$eval('#rvTitle', e => e.textContent)).startsWith('Review the draft') && await page.$eval('#dp', d => d.classList.contains('open')));
+  await page.screenshot({ path: `${OUT}/rv-link.png` });
   await page.context().close();
 }
 

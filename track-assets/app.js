@@ -27,6 +27,7 @@
 import * as P from './track-pipeline.js';
 import * as BF from './brochure-flow.js';
 import * as VO from './voiceover.js';
+import * as VR from './video-review.js';
 import { planSync, newListingFor, isSellerLead as isSeller } from './seller-sync.js';
 import { extractPropertyFacts, sortSize, TYPE_LABELS, dealOf, dealFromIntent } from '../crm-assets/propertyFacts.js';
 import { displayName } from '../crm-assets/mentions.js';
@@ -2597,6 +2598,10 @@ window.closeDetail = closeDetail;
 // has, then gives up rather than looping forever.
 let pendingListing = null;
 try { pendingListing = new URLSearchParams(location.search).get('listing'); } catch (e) {}
+// …and &review=<cut> (from My Tasks: "Review it"): its video review opens over the card, once the
+// settings (who approves) are in.
+let pendingReview = null;
+try { pendingReview = new URLSearchParams(location.search).get('review'); } catch (e) {}
 let pendingTries = 0;
 function openPendingListing() {
   if (!pendingListing) return;
@@ -2605,6 +2610,11 @@ function openPendingListing() {
   if (listings.some(l => l.id === pendingListing)) {
     const id = pendingListing; pendingListing = null;
     openDetail(id);
+    if (pendingReview) {
+      const k = pendingReview; pendingReview = null; let n = 0;
+      const go = () => { if (configLoaded || ++n > 40) { if (vrOn() && currentDetailId === id) openReview(id, k); } else setTimeout(go, 250); };
+      go();
+    }
   } else if (seenListings || ++pendingTries > 40) {
     // The server's own list is in and it is not there: say so now (not forty redraws later).
     pendingListing = null;
@@ -2765,7 +2775,17 @@ window.trackApi = {
   // Voice-over per outlet, as set on the listing's Shoot for: 'live' (with V/O), 'vo' (V/O made separately) or '' — and whether that V/O is made.
   voiceOf: (x, k) => ({ voice: forVoice(x, k), made: forVoMade(x, k), planned: forPlanned(x, k) }),
   // The finished video for a Posting channel (the FB Reel shares the Insta Reel's cut unless it has its own).
-  finalLinkOf: (x, ch) => finalLinkOf(x, EF.cutOfChannel(x, ch)) || finalLinkOf(x, 'all'),   // an older card's one cut for every outlet
+  finalLinkOf: (x, ch) => finalLinkOf(x, EF.cutOfChannel(x, ch)) || finalLinkOf(x, 'all'),
+  // The video review of a Posting channel's cut: null with no approvers set or no edit planned for it;
+  // otherwise { state: '' | waiting | changes | approved | stale, who } — Posting flags what is not approved.
+  reviewOf: (x, ch) => {
+    if (!vrOn() || !x) return null;
+    const k = EF.cutOfChannel(x, ch);
+    if (!k || !vrCan(x, k)) return null;   // not edited yet: nothing to review
+    const state = vrOf(x, k).state;
+    return state || vrUnsent(x, k) ? { state, who: vrWho() } : null;
+  },
+  openReview: (x, ch) => openReview(x.id, EF.cutOfChannel(x, ch)),   // an older card's one cut for every outlet
   // The edit, for the Posting tab: where the video for a post stands.
   editOf: x => EF.editOf(x),
   span: ms => EF.span(ms),
@@ -4143,11 +4163,13 @@ function editSectionHtml(x) {
       <div class="tk-cut-s"><b class="tk-ed-s ${e.status || 'none'}">${esc(st)}</b>${(() => { const bits = [e.by ? esc(e.by) : '', e.planAt ? `edit ${esc(fmtDay(e.planAt))}` : '', e.dueAt ? `deliver ${esc(fmtDay(e.dueAt))}` : '', e.doneAt ? `done ${esc(fmtDay(e.doneAt))}${took(e.startedAt, e.doneAt) ? ' (' + esc(took(e.startedAt, e.doneAt)) + ')' : ''}` : ''].filter(Boolean); return bits.length ? `<span class="tk-cut-m">${bits.join(' · ')}</span>` : ''; })()}
         <span class="tk-sub2">${c.postAt ? 'Post ' + esc(postWhen(c)) : c.posts.live ? 'Posted ' + esc(fmtDay(c.posts.lastLiveAt)) : EF.postless(k) ? '' : 'No post in Posting yet'}</span>
         ${finalLinkLine(x, k, e)}
+        ${rvLineHtml(x, k, 'in-row')}
         ${log.length ? `<details class="tk-cutlog"><summary>${log.length} earlier edit${log.length === 1 ? '' : 's'}</summary>${log.map(l => `<div class="tk-cutlog-r"><span>${esc(l.by || '—')} · done ${esc(fmtDay(l.doneAt))}${took(l.startedAt, l.doneAt) ? ' (' + esc(took(l.startedAt, l.doneAt)) + ')' : ''}</span><button type="button" class="tk-link" title="Not a real edit — take it out of the history" onclick="edForget('${x.id}','${k}',${jsq(l.by)},${Number(l.doneAt)})">Remove</button></div>`).join('')}</details>` : ''}</div>
       <div class="tk-cut-a">
         ${btn(e.status && e.status !== 'done' ? 'Plan…' : 'Plan', `openEditPlan('${x.id}','${k}')`, e.status ? 'ghost' : '')}
         ${(e.status === 'planned' || e.status === 'done') && shot ? btn(e.status === 'done' ? 'Edit again' : 'Start editing', `edStep('${x.id}','start',null,'${k}')`, e.status === 'planned' ? 'primary' : '') : ''}
         ${e.status === 'active' ? btn('Edit done', `edStep('${x.id}','done',null,'${k}')`, 'primary') : ''}
+        ${vrCan(x, k) ? (rv => rv.state === 'approved' ? '' : btn(rv.state === 'waiting' ? (vrMe() ? 'Review' : 'See review') : rv.round ? 'Send again' : 'Send for review', `openReview('${x.id}','${k}')`, 'tk-rv-btn'))(vrOf(x, k)) : ''}
         ${postBtns(x, k, c)}
         ${e.status ? btn('Clear', `edStep('${x.id}','reset',null,'${k}')`, 'ghost tk-cut-clear') : ''}
       </div>
@@ -4201,6 +4223,127 @@ function edStep(id, action, opts, k) {
   toast(`${realCode(x.propertyCode) ? x.propertyCode + ' ' : ''}${EF.cutLabel(x, k)}: ${ED_HIST[action]}`);
 }
 window.edStep = edStep;
+
+// ── Video review: a draft sent for approval while it is edited (track-assets/video-review.js) ──
+// Owner, 15 Dec 2026. Settings → Configurations → Video approval lists who approves; with nobody there
+// none of this shows and the Editor is as it was. A round keeps the draft's Drive link (pasted by the
+// editor), what to look at, and who approved it or asked for changes — every round stays on the card.
+// Approving finishes the edit (if it was still being edited) and makes the approved draft the cut's
+// final video link. An unapproved video can still be scheduled: Posting and the cards flag it.
+const vrOn = () => config.approvers.length > 0;
+const vrMe = () => VR.isApprover(config.approvers, meName(), currentUserEmail);
+const vrOf = (x, k) => VR.reviewState(x, k, EF.cutEdit(x, k));
+const vrWho = () => { const n = config.approvers.map(a => a.name); return n.length <= 2 ? n.join(' or ') : n.slice(0, -1).join(', ') + ' or ' + n[n.length - 1]; };
+// A review is about a cut being edited or edited — not one only planned.
+const vrCan = (x, k) => vrOn() && !!k && ['active', 'done'].includes(EF.cutEdit(x, k).status);
+// A finished video never sent for review, worth flagging: finished since approvals were switched on, not posted.
+const vrUnsent = (x, k) => VR.flagUnsent(EF.cutEdit(x, k), config.approversSince, (edCtx(x, k).posts || {}).live > 0);
+let rvFor = null;   // { id, k, mode: 'send' | 'decide' | 'view' }
+function rvRoundsHtml(rounds, from) {
+  return rounds.map((r, i) => `<li class="rv-r">
+    <div class="rv-rh"><b>Round ${from + i + 1}</b> · ${esc(r.by || '—')}, ${esc(fmtDateTime(r.at))}${r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">Open draft ↗</a>` : ''}</div>
+    ${r.note ? `<div class="rv-note">${esc(r.note)}</div>` : ''}
+    ${r.decision === 'approved' ? `<div class="rv-dec ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Approved by ${esc(r.decidedBy || '—')}, ${esc(fmtDateTime(r.decidedAt))}${r.reply ? ' — ' + esc(r.reply) : ''}</div>`
+      : r.decision === 'changes' ? `<div class="rv-dec chg"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i>Changes asked by ${esc(r.decidedBy || '—')}, ${esc(fmtDateTime(r.decidedAt))}<div class="rv-reply">${esc(r.reply)}</div></div>`
+      : `<div class="rv-dec wait"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>Waiting for ${esc(vrWho())}</div>`}
+  </li>`).join('');
+}
+function openReview(id, k) {
+  const x = listings.find(l => l.id === id); if (!x || !k) return;
+  if (!vrOn()) return toast('Set who approves videos first — Settings → Configurations → Video approval');
+  closeMoveMenu();
+  // Approved (and not edited since): its rounds to read. A new draft goes in once it is edited again.
+  const rv = vrOf(x, k), mode = rv.state === 'waiting' ? (vrMe() ? 'decide' : 'view') : rv.state === 'approved' ? 'done' : 'send';
+  rvFor = { id, k, mode };
+  document.getElementById('rvTitle').textContent = `${mode === 'send' ? (rv.round ? 'Send again for review' : 'Send for review') : mode === 'decide' ? 'Review the draft' : mode === 'done' ? 'Approved' : 'In review'} — ${EF.cutLabel(x, k)}, ${cardName(x)}`;
+  const earlier = (list, from) => (list.length ? `<div class="rv-hist"><div class="rv-hk">${mode === 'done' ? 'Rounds' : 'Earlier rounds'}</div><ul class="rv-list">${rvRoundsHtml(list, from)}</ul></div>` : '');
+  let body, foot;
+  if (mode === 'done') {
+    body = `<p class="tk-hint">Approved by <b>${esc(rv.approved.decidedBy || '—')}</b>, ${esc(fmtDateTime(rv.approved.decidedAt))}. It is the final video in Posting. Edited again, it goes back for review.</p>${earlier(rv.rounds, 0)}`;
+    foot = `<button type="button" class="tk-btn ghost" onclick="closeReview()">Close</button>`;
+  } else if (mode === 'send') {
+    const ask = rv.state === 'changes' ? `<div class="rv-ask"><div class="rv-ak"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i>Changes asked by <b>${esc(rv.last.decidedBy || '—')}</b></div><div class="rv-reply">${esc(rv.last.reply)}</div></div>`
+      : rv.state === 'stale' ? `<div class="rv-ask"><div class="rv-ak">Approved earlier, and edited again since — send the new draft.</div></div>` : '';
+    body = `${ask}
+      <label for="rvLink">Draft link <span class="tk-opt">the video, in Google Drive</span></label>
+      <input id="rvLink" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/…">
+      <p class="tk-hint">Share it so the approvers can open it (Share → anyone with the link). It goes to ${esc(vrWho())}.</p>
+      <label for="rvNote">What to look at <span class="tk-opt">optional</span></label>
+      <textarea id="rvNote" rows="2" maxlength="500" placeholder="New intro, music changed, V/O added…"></textarea>
+      ${earlier(rv.rounds, 0)}`;
+    foot = `<button type="button" class="tk-btn ghost" onclick="closeReview()">Cancel</button><button type="button" class="tk-btn primary" onclick="rvSend()"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send for review</button>`;
+  } else {
+    const l = rv.last;
+    body = `<div class="rv-now">
+        <div class="rv-nh">Round ${rv.round} · sent by <b>${esc(l.by || '—')}</b> · ${esc(timeAgo(l.at))}</div>
+        ${l.link ? `<a class="tk-btn rv-open" href="${esc(l.link)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play" aria-hidden="true"></i> Open the draft ↗</a>` : ''}
+        ${l.note ? `<div class="rv-note">${esc(l.note)}</div>` : ''}
+      </div>
+      ${mode === 'decide' && sameName(l.by, meName()) ? `<p class="tk-hint rv-self"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> You sent this draft yourself.</p>` : ''}
+      ${mode === 'decide' ? `<label for="rvReply">Your comments <span class="tk-opt">needed to ask for changes · the editor sees them either way</span></label>
+      <textarea id="rvReply" rows="3" maxlength="1000" placeholder="0:12 cut the long corridor shot · music lower · add the price card"></textarea>`
+      : `<p class="tk-hint">Waiting for ${esc(vrWho())} to approve it or ask for changes.</p>`}
+      ${earlier(rv.rounds.slice(0, -1), 0)}`;
+    foot = mode === 'decide'
+      ? `<button type="button" class="tk-btn ghost" onclick="closeReview()">Cancel</button><button type="button" class="tk-btn" onclick="rvDecide('changes')">Ask for changes</button><button type="button" class="tk-btn primary" onclick="rvDecide('approved')"><i class="fa-solid fa-check" aria-hidden="true"></i> Approve</button>`
+      : `<button type="button" class="tk-btn ghost" onclick="closeReview()">Close</button>`;
+  }
+  document.getElementById('rvBody').innerHTML = body;
+  document.getElementById('rvFtr').innerHTML = foot;
+  document.getElementById('rvErr').textContent = '';
+  const dlg = document.getElementById('rvModal');
+  if (!dlg.open) dlg.showModal();
+  // The first thing to do gets the focus: the link to paste, the changes to write, or Close.
+  const f = document.getElementById(mode === 'send' ? 'rvLink' : mode === 'decide' ? 'rvReply' : '') || dlg.querySelector('#rvFtr .tk-btn');
+  if (f) f.focus();
+}
+function closeReview() { const d = document.getElementById('rvModal'); if (d && d.open) d.close(); rvFor = null; }
+// Closed by Esc or the back gesture too (the browser's own): forget which cut it was about.
+document.getElementById('rvModal').addEventListener('close', () => { rvFor = null; });
+const rvErr = t => { document.getElementById('rvErr').textContent = t; };
+const rvRefresh = id => { if (currentDetailId === id && document.getElementById('dp').classList.contains('open')) openDetail(id); };
+function rvSend() {
+  if (!rvFor) return;
+  const { id, k } = rvFor, x = listings.find(l => l.id === id); if (!x) return closeReview();
+  const r = VR.sendPatch(x, k, document.getElementById('rvLink').value, document.getElementById('rvNote').value, Date.now(), meName());
+  if (!r.ok) return rvErr(r.error);
+  if (boardMode === 'editor') edFollow = { id, k };
+  mutate(id, l => { Object.assign(l, r.patch); }, `${EF.cutLabel(x, k)}: sent for review (round ${r.round})`);
+  closeReview(); rvRefresh(id);
+  toast(`${EF.cutLabel(x, k)} sent for review — it is in My Tasks for ${vrWho()}`);
+}
+function rvDecide(decision) {
+  if (!rvFor) return;
+  const { id, k } = rvFor, x = listings.find(l => l.id === id); if (!x) return closeReview();
+  if (!vrMe()) return rvErr(`Only ${vrWho()} can approve or ask for changes`);
+  const reply = (document.getElementById('rvReply') || {}).value || '', at = Date.now(), by = meName();
+  const r = VR.decidePatch(x, k, decision, reply, at, by);
+  if (!r.ok) return rvErr(r.error);
+  // Approved while still being edited: the edit is done (the editor stays its editor).
+  const d = decision === 'approved' && EF.cutEdit(x, k).status === 'active' ? EF.setCut(x, k, 'done', {}, at, by) : null;
+  if (boardMode === 'editor') edFollow = { id, k };
+  mutate(id, l => {
+    Object.assign(l, r.patch);
+    if (d && d.ok) { Object.assign(l, d.patch); foldInsta(l); }
+    if (decision === 'approved' && r.link) l.finalLinks = { ...(l.finalLinks || {}), [k]: { url: r.link, at, by: currentUserEmail || by } };
+  }, decision === 'approved' ? `${EF.cutLabel(x, k)}: video approved by <b>${esc(by)}</b>${d && d.ok ? ' — edit done' : ''}` : `${EF.cutLabel(x, k)}: changes asked by <b>${esc(by)}</b> — ${esc(reply.trim().slice(0, 300))}`);
+  closeReview(); rvRefresh(id);
+  toast(decision === 'approved' ? `${EF.cutLabel(x, k)} approved${reply.trim() ? ', with your comments' : ''}${d && d.ok ? ' — edit done' : ''}` : `Changes sent back${EF.cutEdit(x, k).by ? ' to ' + EF.cutEdit(x, k).by : ''}`);
+}
+Object.assign(window, { openReview, closeReview, rvSend, rvDecide });
+// The review on an Editor card or the card page: a line saying where it stands (a button: the rounds).
+function rvLineHtml(x, k, cls) {
+  if (!vrCan(x, k)) return '';
+  const rv = vrOf(x, k), e = EF.cutEdit(x, k), go = `event.stopPropagation();openReview('${x.id}','${k}')`;
+  let ico, text, st;
+  if (rv.state === 'waiting') { st = 'wait'; ico = 'hourglass-half'; text = `In review${rv.round > 1 ? ' · round ' + rv.round : ''} · ${esc(timeAgo(rv.last.at))}`; }
+  else if (rv.state === 'changes') { st = 'chg'; ico = 'comment-dots'; text = `<b>Changes asked</b> · ${esc(rv.last.decidedBy || '')}: <span class="ed-rv-q">${esc(rv.last.reply)}</span>`; }
+  else if (rv.state === 'approved') { st = 'ok'; ico = 'circle-check'; text = `Approved by ${esc(rv.approved.decidedBy || '—')} · ${esc(fmtDay(rv.approved.decidedAt))}${rv.round > 1 ? ' · round ' + rv.round : ''}${rv.approved.reply ? `<span class="ed-rv-q">${esc(rv.approved.reply)}</span>` : ''}`; }
+  else if (rv.state === 'stale') { st = 'warn'; ico = 'rotate'; text = 'Edited again since approval'; }
+  else if (vrUnsent(x, k)) { st = 'no'; ico = 'circle-exclamation'; text = 'Not sent for review'; }
+  else return '';
+  return `<button type="button" class="ed-rv ${st}${cls ? ' ' + cls : ''}" onclick="${go}" title="Video review — the rounds">${edIco(ico)}<span class="ed-rv-t">${text}</span></button>`;
+}
 // A post given a time while its cut has no edit planned: the edit is planned for it rather than the
 // post held back — editing from tomorrow (the post's day, if that comes first), delivered by the post's
 // day, by the editor the plan would offer first. Returns who it went to, or '' when nothing was planned.
@@ -4316,7 +4459,7 @@ try { edPerson = localStorage.getItem('track.edPerson') || ''; } catch (e) {}
 let edPastAll = false;
 let edCheck = '';   // the checklist filter: '' · 'post' (no post planned yet) · 'edit' (no edit planned)
 let edDragCut = null;   // the cut a dragged Editor card is
-window.setEdCheck = v => { edCheck = ['post', 'edit', 'vo'].includes(v) ? v : ''; renderEditor(); };
+window.setEdCheck = v => { edCheck = ['post', 'edit', 'vo', 'review', 'changes'].includes(v) ? v : ''; renderEditor(); };
 function setEdPerson(v) {
   edPerson = edPerson && sameName(edPerson, v) ? '' : String(v || '');
   try { localStorage.setItem('track.edPerson', edPerson); } catch (e) {}
@@ -4375,8 +4518,11 @@ function edSheetHtml(list) {
     const e = EF.cutEdit(x, k), [cls, label] = ST[e.status] || ST[''], p = edCtx(x, k).posts;
     const vl = voOf(x, k === 'all' ? null : [k, ...EF.channelsOfCut(x, k)]);
     const vo = vl.length ? (vl.some(o => o.ask) ? 'V/O asked' : 'V/O needed') : '';
+    const rs = vrCan(x, k) ? vrOf(x, k).state : null;
+    const rvs = rs === null ? '' : rs === 'approved' ? '<span class="sh-rv ok">✓ Approved</span>' : rs === 'waiting' ? '<span class="sh-rv wait">In review</span>'
+      : rs === 'changes' ? '<span class="sh-rv chg">Changes asked</span>' : rs === 'stale' ? '<span class="sh-rv chg">Edited again</span>' : vrUnsent(x, k) ? '<span class="sh-rv no">Not sent for review</span>' : '';
     const post = p.live ? '<span class="sh-p live"><i class="ed-live-dot" aria-hidden="true"></i>Live</span>' : p.scheduled ? '<span class="sh-p sch">Scheduled</span>' : p.planned ? '<span class="sh-p">Post planned</span>' : '';
-    return `<div class="sh-c" data-l="${esc(k === 'igReel' && !EF.fbOwnCut(x) ? 'Reel + FB' : VO_SHORT[k])}"><span class="sh-s ${cls}">${label}</span>${e.by ? `<span class="sh-by">${esc(e.by)}</span>` : ''}${vo ? `<span class="sh-vo${vo === 'V/O needed' ? ' need' : ''}" title="Voice-over still to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${vo}</span>` : ''}${post}</div>`;
+    return `<div class="sh-c" data-l="${esc(k === 'igReel' && !EF.fbOwnCut(x) ? 'Reel + FB' : VO_SHORT[k])}"><span class="sh-s ${cls}">${label}</span>${e.by ? `<span class="sh-by">${esc(e.by)}</span>` : ''}${vo ? `<span class="sh-vo${vo === 'V/O needed' ? ' need' : ''}" title="Voice-over still to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${vo}</span>` : ''}${rvs}${post}</div>`;
   };
   const head = `<div class="sh-r sh-h"><div>Property</div><div>Shot</div>${cols.map(k => `<div>${esc(k === 'igReel' ? 'Reel (+FB)' : VO_SHORT[k])}</div>`).join('')}</div>`;
   const body = shown.map(r => `<div class="sh-r${done(r) ? ' all-done' : ''}" onclick="openEdDetail('${r.x.id}')">
@@ -4415,8 +4561,11 @@ const edVo = it => edVoList(it).length > 0;
 const edVoAsked = it => edVoList(it).some(o => o.ask);
 function edWho(it) {
   const vo = config.voiceBy && edVoAsked(it) ? [config.voiceBy] : [];
-  return [...edWhoEdit(it), ...vo];
+  const rv = edRv(it) === 'waiting' ? config.approvers.map(a => a.name) : [];   // a draft waiting: the approvers' work too
+  return [...edWhoEdit(it), ...vo, ...rv];
 }
+// Where an Editor card's video review stands ('' with no approvers set, or nothing to review).
+const edRv = it => (it.k && it.col !== 'posted' && vrCan(it.x, it.k) ? vrOf(it.x, it.k).state || 'none' : '');
 function edWhoEdit(it) {
   if (it.k) { const e = EF.cutEdit(it.x, it.k); if (e.by) return [e.by]; }
   const x = it.x;
@@ -4478,6 +4627,25 @@ function edCardActions(it) {
     if (c.posts.lastUrl) { primary = { label: 'View post', icon: 'arrow-up-right-from-square', href: c.posts.lastUrl, tier: 'link' }; more.push(inPosting); }
     else primary = { label: 'Open in Posting', icon: 'arrow-up-right-from-square', js: `edPosting('${id}')`, tier: 'link' };
   }
+  // Video review (only once Settings lists who approves): sending the draft is the editor's step,
+  // deciding the approver's. Nothing is taken away: the step it stands in for moves under "⋯".
+  if (k && (col === 'active' || col === 'done' || col === 'scheduled') && vrCan(x, k)) {
+    const rv = vrOf(x, k), me = vrMe();
+    const review = { label: 'Review', icon: 'eye', js: `openReview('${id}','${k}')` };
+    const send = { label: rv.round ? 'Send again' : 'Send for review', icon: 'paper-plane', js: `openReview('${id}','${k}')` };
+    const asMore = (p, run) => ({ label: p.label === 'Send again' ? 'Send again for review' : p.label, icon: p.icon, run });
+    const editDone = { label: 'Edit done', icon: 'check', run: () => edStep(id, 'done', null, k) };
+    const toPosting = { label: col === 'done' ? 'Schedule in Posting' : 'Open in Posting', icon: col === 'done' ? 'calendar-check' : 'arrow-up-right-from-square', run: () => edPosting(id) };
+    if (col === 'active') {
+      if (rv.state === 'waiting') {
+        if (me) { primary = review; more = [editDone, ...more]; }
+        else { primary = null; note = `<span class="ed-note">${edIco('hourglass-half')}Waiting for approval</span>`; more = [editDone, { label: 'See the review', icon: 'eye', run: () => openReview(id, k) }, ...more]; }
+      } else if (rv.state !== 'approved') { primary = send; more = [editDone, ...more]; }
+    } else if (rv.state === 'waiting') {
+      if (me) { primary = review; more = [toPosting, ...more]; }
+      else more = [{ label: 'See the review', icon: 'eye', run: () => openReview(id, k) }, ...more];
+    } else if (rv.state !== 'approved') more = [asMore(send, () => openReview(id, k)), ...more];
+  }
   const canMove = !ser && EF.ED_COLS.some(c2 => EF.ED_DROP[c2.key] && c2.key !== col);
   return { primary, note, more, canMove };
 }
@@ -4532,6 +4700,7 @@ function edCardHtml(it) {
     ${k ? `<div class="ed-cutname ed-o-${k}">${cutIcon(k)} ${esc(EF.cutLabel(x, k))}</div>` : ''}
     ${vo ? `<div class="tk-vo-row">${vo}${voBtns(x, voKeys)}</div>` : ''}
     ${lines.map(l => `<div class="ed-line">${l}</div>`).join('')}
+    ${k && col !== 'posted' ? rvLineHtml(x, k) : ''}
     ${dates.length ? `<div class="ed-dates">${dates.join(' · ')}</div>` : ''}
     ${checklist}
     ${pBtn || A.note || moreBtn ? `<div class="ed-acts">${pBtn}${A.note}${moreBtn}</div>` : ''}
@@ -4741,7 +4910,10 @@ function renderEditor() {
   const byPerson = edPerson ? all.filter(it => edWho(it).some(n => sameName(n, edPerson))) : all;
   // The checklist filter: edited (or edit planned) with no post planned yet, or a post planned with no edit.
   const gapOf = it => it.k ? EF.checks(cutPseudo(it.x, it.k), it.c).gap : '';
-  const mine = edCheck === 'vo' ? byPerson.filter(edVo) : edCheck ? byPerson.filter(it => gapOf(it) === edCheck) : byPerson;
+  const rvIs = (it, ...st) => st.includes(edRv(it));
+  const mine = edCheck === 'vo' ? byPerson.filter(edVo) : edCheck === 'review' ? byPerson.filter(it => rvIs(it, 'waiting'))
+    : edCheck === 'changes' ? byPerson.filter(it => rvIs(it, 'changes', 'stale')) : edCheck ? byPerson.filter(it => gapOf(it) === edCheck) : byPerson;
+  const nRv = byPerson.filter(it => rvIs(it, 'waiting')).length, nChg = byPerson.filter(it => rvIs(it, 'changes', 'stale')).length;
   const nGap = k => byPerson.filter(it => gapOf(it) === k).length;
   // Counted per voice-over (a card can have one asked and one still to ask); the filter is by card.
   const nVo = byPerson.filter(edVo).length;
@@ -4771,8 +4943,10 @@ function renderEditor() {
           <option value="post"${edCheck === 'post' ? ' selected' : ''}>Edit planned, post not planned (${nGap('post')})</option>
           <option value="edit"${edCheck === 'edit' ? ' selected' : ''}>Post planned, edit not planned (${nGap('edit')})</option>
           <option value="vo"${edCheck === 'vo' ? ' selected' : ''}>V/O needed or asked (${nVo})</option>
+          ${vrOn() ? `<option value="review"${edCheck === 'review' ? ' selected' : ''}>Video waiting for approval (${nRv})</option>
+          <option value="changes"${edCheck === 'changes' ? ' selected' : ''}>Video changes asked (${nChg})</option>` : ''}
         </select></label>
-      <span class="ed-sum" role="status"><span class="ed-sn"><b>${mine.length}</b> card${mine.length === 1 ? '' : 's'}</span>${late ? `<b class="ed-sb bad"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>${late} late</b>` : ''}${today ? `<b class="ed-sb hot"><i class="fa-solid fa-clock" aria-hidden="true"></i>${today} due today</b>` : ''}${nVo && edCheck !== 'vo' ? `<button type="button" class="tk-link ed-vo-n" onclick="setEdCheck('vo')" title="Show only the cards with a voice-over to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${nVoAsked ? `${nVoAsked} V/O asked${config.voiceBy ? ' · ' + esc(config.voiceBy) : ''}` : ''}${nVoAsked && nVoNeed ? ', ' : ''}${nVoNeed ? `${nVoNeed} to ask` : ''}</button>` : ''}</span>
+      <span class="ed-sum" role="status"><span class="ed-sn"><b>${mine.length}</b> card${mine.length === 1 ? '' : 's'}</span>${late ? `<b class="ed-sb bad"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>${late} late</b>` : ''}${today ? `<b class="ed-sb hot"><i class="fa-solid fa-clock" aria-hidden="true"></i>${today} due today</b>` : ''}${nRv && edCheck !== 'review' ? `<button type="button" class="tk-link ed-rv-n" onclick="setEdCheck('review')" title="Show only the videos waiting for approval"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${nRv} ${vrMe() ? 'for you to review' : 'in review'}</button>` : ''}${nVo && edCheck !== 'vo' ? `<button type="button" class="tk-link ed-vo-n" onclick="setEdCheck('vo')" title="Show only the cards with a voice-over to make"><i class="fa-solid fa-microphone" aria-hidden="true"></i> ${nVoAsked ? `${nVoAsked} V/O asked${config.voiceBy ? ' · ' + esc(config.voiceBy) : ''}` : ''}${nVoAsked && nVoNeed ? ', ' : ''}${nVoNeed ? `${nVoNeed} to ask` : ''}</button>` : ''}</span>
       <div class="tk-sortbar ed-layout" role="group" aria-label="Columns or list">${[['board', 'Columns', 'table-columns'], ['list', 'List', 'list']].map(([v, l, ic]) => `<button type="button" class="tk-sbtn${edLayout === v ? ' on' : ''}" aria-pressed="${edLayout === v}" onclick="setEdLayout('${v}')"><i class="fa-solid fa-${ic}" aria-hidden="true"></i><span class="ed-sbl">${l}</span></button>`).join('')}</div>
     </div>
     ${myAgent ? '' : edTrackHtml()}
@@ -5094,6 +5268,16 @@ window.cfVoiceBy = name => {
   const t = team.find(m => sameName(m.name, name));
   saveConfig({ voiceBy: name || '', voiceByEmail: t ? t.email : '' }, name ? name + ' makes the voice-overs' : 'Voice-over person cleared');
 };
+// Who approves edited videos: by name, with their team email (the CRM's Daily task finds them by it).
+window.cfAddApprover = () => {
+  const name = String((document.getElementById('cfApPick') || {}).value || '').trim();
+  if (!name) return;
+  if (config.approvers.some(a => sameName(a.name, name))) return toast(name + ' already approves videos');
+  const t = team.find(m => sameName(m.name, name));
+  // The first approver switches approvals on: from now — videos finished before are not flagged.
+  saveConfig({ approvers: [...config.approvers, { name, email: t ? t.email : '' }], ...(config.approvers.length ? {} : { approversSince: Date.now() }) }, name + ' approves videos');
+};
+window.cfRemoveApprover = name => saveConfig({ approvers: config.approvers.filter(a => !sameName(a.name, name)) }, config.approvers.length === 1 ? 'Nobody approves videos now — no approval step' : name + ' removed');
 window.cfTarget = (key, v) => {
   const n = Math.round(Number(v));
   const t = { ...config.targetDays };
@@ -5206,6 +5390,12 @@ function drawSettings(host) {
         <option value=""${config.voiceBy ? '' : ' selected'}>Nobody set</option>
         ${[...new Set([...(config.voiceBy ? [config.voiceBy] : []), ...team.map(t => t.name), ...config.editors])].map(n => `<option value="${esc(n)}"${sameName(n, config.voiceBy) ? ' selected' : ''}>${esc(n)}</option>`).join('')}
       </select></label>`)}
+    ${sec('Video approval', 'Who approves an edited video before it is posted. The editor sends the draft’s Drive link for review; any one of these approves it or asks for changes, and every round stays on the card. A video not approved can still be scheduled — the cards and Posting flag it. Waiting drafts are in the approvers’ <b>My Tasks</b> in the CRM. Nobody here: no approval step.', `
+      <div class="cf-chips">${config.approvers.length ? config.approvers.map(a => chip(a.name, `cfRemoveApprover(${jsq(a.name)})`)).join('') : '<span class="cf-none">Nobody — videos are not reviewed</span>'}</div>
+      <div class="cf-add">
+        <select id="cfApPick" aria-label="Pick an approver from the team">${(ap => ap.length ? '<option value="">Pick from the team…</option>' + ap.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') : '<option value="">Everyone on the team approves</option>')([...new Set([...team.map(t => t.name), ...config.editors])].filter(n => n && !config.approvers.some(a => sameName(a.name, n))))}</select>
+        <button type="button" class="tk-btn primary" onclick="cfAddApprover()">Add approver</button>
+      </div>`)}
     ${sec('Edit deadlines', 'How the Editor view dates and orders the work.', `
       <label class="cf-row"><span>Deliver by, when not typed</span><select onchange="cfSet('deliverDefault', this.value)" aria-label="Default delivery date">${CFG.DELIVER_DEFAULTS.map(([k, l]) => `<option value="${k}"${config.deliverDefault === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label class="cf-row"><span>Flag a deadline as "soon" when it is within</span><span class="cf-num"><input type="number" min="0" max="14" value="${config.dueSoonDays}" onchange="cfSet('dueSoonDays', this.value)" aria-label="Days for soon"> days</span></label>`)}
@@ -5301,6 +5491,8 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   // Already used by something smaller (a menu, a tag box): that is all Escape does.
   if (e.defaultPrevented) return;
+  // A native modal dialog (the video review) closes itself on Escape — nothing behind it closes.
+  if (document.querySelector('dialog[open]:modal')) return;
   // An open filter dropdown closes first.
   const dd = document.querySelector('#tkFilterBar details[open]');
   if (dd) { dd.open = false; return; }

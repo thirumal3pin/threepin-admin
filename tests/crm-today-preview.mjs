@@ -289,6 +289,57 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
   ok('the page does not scroll sideways', day.overflowX === 0, day.overflowX + 'px');
 
+  // ── VIDEOS TO APPROVE (Shoot & Media → Settings → Video approval) ──
+  const rv = await page.evaluate(async () => {
+    window.applyTrackTaskStages([{ id: 's4', key: 'shoot_done', name: 'Shoot done' }]);
+    window.applyTrackTaskListings([{ id: 'L9', title: 'Office floor, Mylapore', propertyCode: 'MYLA0005', stageId: 's4',
+      cutReview: { igReel: { rounds: [{ link: 'https://drive.google.com/file/d/d1/view', note: 'New intro', at: Date.now() - 3600000, by: 'Rajesh' }] } } }]);
+    window.applyTrackTaskConfig({ approvers: [{ name: 'Me', email: currentUserEmail }] });
+    await new Promise(r => setTimeout(r, 200));
+    const tiles = [...document.querySelectorAll('#todayView .td-tile')].map(t => t.textContent.replace(/\s+/g, ' ').trim());
+    const row = [...document.querySelectorAll('#todayView .td-row')].find(r => /Approve the video/.test(r.textContent));
+    const links = row ? [...row.querySelectorAll('a')].map(a => a.getAttribute('href')) : [];
+    const out = { tiles, row: row ? row.textContent.replace(/\s+/g, ' ').trim() : '', links, mine: !!(row && row.querySelector('.td-mine')) };
+    window.applyTrackTaskConfig({ approvers: [] });
+    await new Promise(r => setTimeout(r, 150));
+    out.gone = ![...document.querySelectorAll('#todayView .td-row')].some(r => /Approve the video/.test(r.textContent));
+    window.applyTrackTaskListings([]);
+    return out;
+  });
+  ok('a draft waiting for approval is in My Tasks, with a Videos tile', /Approve the video — Reel/.test(rv.row) && rv.tiles.some(t => /^1\s*Videos/.test(t)), JSON.stringify(rv));
+  ok('...marked as the approver\'s, with the draft and its review one tap away', rv.mine && rv.links.includes('https://drive.google.com/file/d/d1/view') && rv.links.includes('propertytrack.html?listing=L9&review=igReel'), JSON.stringify(rv.links));
+  ok('...and nothing about approvals with no approvers set', rv.gone);
+  // Not an approver: only your own drafts — the changes asked on them are yours to do; others' are not listed.
+  const ed = await page.evaluate(async () => {
+    const me = currentUserEmail.split('@')[0];
+    window.applyTrackTaskListings([
+      { id: 'L1', title: 'Office floor, Mylapore', propertyCode: 'MYLA0005', stageId: 's4',
+        cutReview: { igReel: { rounds: [{ link: 'https://drive.google.com/x', at: Date.now() - 7200000, by: me, decision: 'changes', decidedAt: Date.now() - 3600000, decidedBy: 'Swami', reply: 'Music lower' }] } } },
+      { id: 'L2', title: 'Plot, Shenoy Nagar', propertyCode: 'SHNY0002', stageId: 's4',
+        cutReview: { yt: { rounds: [{ link: 'https://drive.google.com/y', at: Date.now() - 3600000, by: 'Rajesh' }] } } }]);
+    window.applyTrackTaskConfig({ approvers: [{ name: 'Swami', email: 'swami@threepin.in' }] });
+    await new Promise(r => setTimeout(r, 200));
+    const rows = [...document.querySelectorAll('#todayView .td-row')].map(r => ({ t: r.textContent.replace(/\s+/g, ' ').trim(), mine: !!r.querySelector('.td-mine') }));
+    window.applyTrackTaskConfig({ approvers: [] }); window.applyTrackTaskListings([]);
+    return rows.filter(r => /the video|for approval/i.test(r.t));
+  });
+  ok('an editor sees the changes asked on their own draft, as theirs', ed.length === 1 && /Changes asked on the video — Reel/.test(ed[0].t) && /Music lower/.test(ed[0].t) && ed[0].mine, JSON.stringify(ed));
+  ok('...and not someone else\'s draft waiting', !ed.some(r => /Shenoy/.test(r.t)));
+  // Someone else sent the draft for the editor: the changes still reach the cut's editor.
+  const ed2 = await page.evaluate(async () => {
+    const me = currentUserEmail.split('@')[0];
+    window.applyTrackTaskListings([
+      { id: 'L3', title: 'Villa, Adyar', propertyCode: 'ADYR0003', stageId: 's4',
+        cuts: { yt: { status: 'active', by: me, startedAt: Date.now() - 9000000 } },
+        cutReview: { yt: { rounds: [{ link: 'https://drive.google.com/z', at: Date.now() - 7200000, by: 'Swami', decision: 'changes', decidedAt: Date.now() - 3600000, decidedBy: 'Thirumal', reply: 'Brighter' }] } } }]);
+    window.applyTrackTaskConfig({ approvers: [{ name: 'Thirumal', email: 'thirumal@threepin.in' }] });
+    await new Promise(r => setTimeout(r, 200));
+    const rows = [...document.querySelectorAll('#todayView .td-row')].map(r => ({ t: r.textContent.replace(/\s+/g, ' ').trim(), mine: !!r.querySelector('.td-mine') }));
+    window.applyTrackTaskConfig({ approvers: [] }); window.applyTrackTaskListings([]);
+    return rows.filter(r => /the video|for approval/i.test(r.t));
+  });
+  ok('...and the editor of the cut sees them when someone else sent the draft', ed2.length === 1 && /Brighter/.test(ed2[0].t) && ed2[0].mine, JSON.stringify(ed2));
+
   // ── MEETINGS ARE PART OF THE DAY TOO ──
   const mtg = await page.evaluate(() => {
     const secs = [...document.querySelectorAll('.td-sec, section')].map(s => s.textContent);

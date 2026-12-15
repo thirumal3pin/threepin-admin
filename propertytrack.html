@@ -196,6 +196,17 @@
     <div class="tk-box-ftr"><button type="button" class="tk-btn ghost" onclick="closeEditPlan()">Cancel</button><button type="button" class="tk-btn primary" onclick="saveEditPlan()">Save</button></div>
   </div>
 </div>
+<!-- Video review: the draft's Drive link sent for approval; approved, or changes asked — every round kept. -->
+<!-- A native modal <dialog>: the browser keeps focus in it, closes it on Esc or the back gesture and
+     hands focus back to the button that opened it. -->
+<dialog id="rvModal" class="rv-dlg" aria-labelledby="rvTitle">
+  <div class="tk-box rv-box">
+    <div class="tk-box-hdr"><b id="rvTitle">Video review</b><button type="button" class="tk-x" onclick="closeReview()" aria-label="Close">✕</button></div>
+    <div class="tk-box-body" id="rvBody"></div>
+    <div class="tk-box-err" id="rvErr" role="alert"></div>
+    <div class="tk-box-ftr" id="rvFtr"></div>
+  </div>
+</dialog>
 <!-- Everything a shoot agent needs to reach the property and get inside. -->
 <div class="tk-ov" id="acModal">
   <div class="tk-box">
