@@ -125,14 +125,33 @@ try {
   await dk.page.click('#stats [data-view="calls"]');
   await dk.page.screenshot({ path: join(OUT, 'myday-rows-phone-dark.png') });
 
+  // A video draft Rajesh (an editor) sent for approval (owner, 15 Dec 2026): through the real server
+  // step, as the board calls it — no e-mail here (no Gmail in tests), but My Day's list is kept.
+  await S.db.collection('listings').doc('lst_v1').set({ tenantId: S.T, title: 'Office floor, Mylapore', propertyCode: 'MYLA0005',
+    cuts: { igReel: { status: 'active', by: 'Rajesh', startedAt: now - 2 * H } },
+    cutReview: { igReel: { rounds: [{ link: 'https://drive.google.com/file/d/v1/view', note: 'New intro', at: now - H, by: 'Rajesh' }] } } });
+  await S.db.collection('settings').doc(S.T).set({ trackConfig: { approvers: [{ name: 'Swami', email: 'swami@threepin.in' }, { name: 'Thirumal', email: 'thirumal@threepin.in' }], approversSince: now - 24 * H } }, { merge: true });
+  const vn = await S.api('rajesh', 'video-review-notify', { listingId: 'lst_v1', cut: 'igReel' });
+  ok('An editor sending a draft: the server takes it (waiting)', vn.status === 200 && vn.ok && vn.state === 'waiting', vn);
+  ok('…an agent cannot', (await S.api('rameez', 'video-review-notify', { listingId: 'lst_v1', cut: 'igReel' })).status === 403);
+
   // ── Swami (admin), on a laptop ──
   const sw = await S.as('swami', { viewport: { width: 1280, height: 900 } });
   await sw.page.goto(S.BASE + '/myday.html');
   await sw.page.waitForSelector('#stats .tile[data-view="approve"]');
   await S.until(() => sw.page.evaluate(() => !/–/.test(document.querySelector('#stats').textContent)), 30000);
+  await S.until(() => sw.page.evaluate(() => !!document.querySelector('#s-videos')), 15000).catch(() => {});
+  ok('Swami: "Videos to approve" is the first thing on his day', await sw.page.$eval('#sections > div[id]', d => d.id).catch(() => '') === 's-videos');
+  ok('…the draft, who sent it, what to look at, and both buttons', await sw.page.evaluate(() => {
+    const b = document.querySelector('#s-videos'); if (!b) return false;
+    const t = b.textContent, links = [...b.querySelectorAll('a')].map(a => a.getAttribute('href'));
+    return /Approve the video — Reel \+ FB/.test(t) && /MYLA0005 · Office floor, Mylapore/.test(t) && /sent by Rajesh/.test(t) && /New intro/.test(t)
+      && links.includes('https://drive.google.com/file/d/v1/view') && links.includes('propertytrack.html?listing=lst_v1&review=igReel');
+  }), await sw.page.textContent('#s-videos').catch(() => ''));
+  await sw.page.screenshot({ path: join(OUT, 'myday-rows-laptop-videos.png') });
   ok('Laptop: all six tiles in one row', await sw.page.evaluate(() => { const t = [...document.querySelectorAll('#stats .tile')].map(e => e.getBoundingClientRect().top); return t.length === 6 && t.every(x => x === t[0]); }));
   const sApprove = Number(await sw.page.$eval('#stats [data-view="approve"] b', b => b.textContent));
-  ok('Swami’s Approvals counts the office’s waiting requests and the property Rameez sent', sApprove >= 2, sApprove);
+  ok('Swami’s Approvals counts the office’s waiting requests, the property Rameez sent and the video', sApprove >= 3, sApprove);
   await sw.page.click('#stats [data-view="approve"]');
   const sIds = await sw.page.$$eval('#sections > div[id]', d => d.map(x => x.id));
   ok('…tap → one Approvals section with the property Rameez added in it', sIds.includes('s-approve') && /New listing to approve: 1 BHK, Velachery/.test(await sw.page.textContent('#s-approve')), sIds);

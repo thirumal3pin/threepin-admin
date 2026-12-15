@@ -196,9 +196,12 @@ export function priority(x, ctx, now, soonDays) {
   // A shoot or a scheduled post has a time: late once it has passed. A delivery date, or a post only
   // planned for a day (ctx.postTimed false), is a day: late the day after.
   const byDay = what === 'delivery' || (what === 'post' && c.postTimed === false);
-  const late = byDay ? startOfDay(at) < day0 : at < now && col !== 'scheduled';
+  // A scheduled post goes out by itself, so its time passing is not late — but a whole day gone by with
+  // it still not live is (owner, 15 Dec 2026: a 24 Oct post still "scheduled" in December): passed.
+  const passed = col === 'scheduled' && startOfDay(at) < day0;
+  const late = byDay ? startOfDay(at) < day0 : col === 'scheduled' ? passed : at < now;
   const today = !late && startOfDay(at) === day0;
-  return { at, what, late, today, soon: !late && !today && startOfDay(at) <= day0 + soonN * 86400000, rank: at };
+  return { at, what, late, passed, today, soon: !late && !today && startOfDay(at) <= day0 + soonN * 86400000, rank: at };
 }
 function startOfDay(ts) { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); }
 

@@ -51,7 +51,7 @@ window.trackFirebase = {
   getLeadConversation: async () => null, getInventory: async () => [], getListingHistory: async () => [],
   saveHistory: async () => {}, deleteHistory: async () => {}, savePosting: async () => {}, deletePosting: async () => {}
 };
-window.trackAuth = { login: async () => {}, logout: async () => {}, getTenantId: () => '${T}' };
+window.trackAuth = { login: async () => {}, logout: async () => {}, getTenantId: () => '${T}', getIdToken: async () => (window.__apiOn ? 'tok' : null) };
 setTimeout(() => {
   window.onTrackAuthChange({ email: 'thirumal@threepin.in' }, '${T}');
   window.applyTrackTeamSnapshot(${JSON.stringify(FX.team || {})});
@@ -67,6 +67,7 @@ setTimeout(() => {
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/json' };
 const browser = await chromium.launch({ channel: 'chrome' });
 const errors = [];
+const apiCalls = [];   // what the page asked the server (/api/agent), in a page opened with { api: true }
 const ok = (label, cond, detail) => { if (cond) console.log('  ok  ' + label); else errors.push(label + (detail !== undefined ? ' — ' + detail : '')); };
 
 async function open(viewport, opts = {}) {
@@ -76,6 +77,7 @@ async function open(viewport, opts = {}) {
   }, [opts.layout || 'board', !!opts.dark]);
   // A page opened with its own settings or cards (the video review's link test).
   if (opts.cfg || opts.listings) await ctx.addInitScript(([c, l]) => { if (c) window.__cfg = c; if (l) window.__listings = l; }, [opts.cfg || null, opts.listings || null]);
+  if (opts.api) await ctx.addInitScript(() => { window.__apiOn = true; });
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`${viewport.width}px: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|Firestore|firebase/i.test(m.text())) errors.push(`${viewport.width}px console: ${m.text()}`); });
@@ -84,6 +86,7 @@ async function open(viewport, opts = {}) {
     const url = new URL(route.request().url());
     if (url.hostname === 'cdnjs.cloudflare.com') return route.continue();   // Font Awesome: the icons, as on the site
     if (url.hostname !== 'track.local') return route.abort();
+    if (url.pathname === '/api/agent') { try { apiCalls.push(JSON.parse(route.request().postData() || '{}')); } catch (e) {} return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, state: 'waiting', emailed: ['swami@threepin.in'] }) }); }
     if (url.pathname === '/track-assets/firebase-sync.js') return route.fulfill({ contentType: 'text/javascript', body: STUB });
     const file = join(ROOT, decodeURIComponent(url.pathname));
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
@@ -305,10 +308,10 @@ if (!process.argv[3]) {
     ok(`${name}: switched on today — a video finished before is not flagged`, !await page.$('.ed-card[data-id="e5"] .ed-rv'));
     await cfg([{ name: 'Swami', email: 'swami@threepin.in' }]);
     await page.waitForTimeout(250);
-    ok(`${name}: approvers set — the cut being edited offers "Send for review"`, await goText() === 'Send for review', await goText());
+    ok(`${name}: approvers set — the cut being edited still says "Edit done" (it sends it for approval)`, await goText() === 'Edit done', await goText());
     ok(`${name}: …a finished video never sent says "Not sent for review"`, (await page.$eval('.ed-card[data-id="e5"] .ed-rv.no', b => b.textContent).catch(() => '')).includes('Not sent for review'));
     await page.click(`${card} .ed-more`); await page.waitForTimeout(80);
-    ok(`${name}: …"Edit done" is still under ⋯`, await page.$$eval('#tkMoveMenu .tk-move-a', bs => bs.some(b => b.textContent.trim() === 'Edit done')));
+    ok(`${name}: …done without approval is still under ⋯`, await page.$$eval('#tkMoveMenu .tk-move-a', bs => bs.some(b => b.textContent.trim() === 'Mark done without approval')));
     await page.keyboard.press('Escape');
     await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
     ok(`${name}: Send opens the review dialog`, await page.$eval('#rvModal', m => m.open && m.matches(':modal')));
@@ -332,7 +335,7 @@ if (!process.argv[3]) {
     ok(`${name}: asking for changes needs the changes`, (await page.$eval('#rvErr', e => e.textContent)).length > 0);
     await page.fill('#rvReply', 'Music lower. Cut the corridor shot at 0:12.');
     await page.click('#rvFtr .tk-btn:not(.primary):not(.ghost)'); await page.waitForTimeout(300);
-    ok(`${name}: changes asked — on the card, and "Send again"`, !!await page.$(`${card} .ed-rv.chg`) && await goText() === 'Send again', await goText());
+    ok(`${name}: changes asked — on the card, and "Send the new version"`, !!await page.$(`${card} .ed-rv.chg`) && await goText() === 'Send the new version', await goText());
     await page.screenshot({ path: `${OUT}/rv-${name}-changes.png` });
     await page.click(`${card} .ed-go`); await page.waitForTimeout(200);
     ok(`${name}: …the changes show when sending again`, (await page.$eval('#rvBody', b => b.textContent)).includes('Music lower'));
@@ -389,6 +392,46 @@ if (!process.argv[3]) {
     && (await page.$eval('#rvTitle', e => e.textContent)).startsWith('Review the draft') && await page.$eval('#dp', d => d.classList.contains('open')));
   await page.screenshot({ path: `${OUT}/rv-link.png` });
   await page.context().close();
+}
+
+// "Edit done" with approvals on (owner, 15 Dec 2026 — "not clear about using it"): the editor's one
+// button asks for the video's link and sends it; the approvers are e-mailed; an approver finishing a
+// video can approve it themselves.
+if (!process.argv[3]) {
+  console.log('Edit done → approval');
+  const cfgOn = { ...FX.trackConfig, approvers: [{ name: 'Swami', email: 'swami@threepin.in' }, { name: 'Thirumal', email: 'thirumal@threepin.in' }], approversSince: Date.now() };
+  const card = '.ed-card[data-id="e4"][data-cut="igReel"]';
+  for (const how of ['send', 'self']) {
+    apiCalls.length = 0;
+    const page = await open({ width: 390, height: 844 }, { touch: true, api: true, cfg: cfgOn });
+    const goText = () => page.$eval(`${card} .ed-go`, b => b.textContent.trim()).catch(() => '');
+    if (how === 'send') {
+      ok('the card being edited still says "Edit done"', await goText() === 'Edit done', await goText());
+      await page.click(`${card} .ed-more`); await page.waitForTimeout(80);
+      ok('…"Mark done without approval" is under ⋯', await page.$$eval('#tkMoveMenu .tk-move-a', bs => bs.some(b => b.textContent.trim() === 'Mark done without approval')));
+      await page.keyboard.press('Escape');
+    }
+    await page.click(`${card} .ed-go`); await page.waitForTimeout(250);
+    if (how === 'send') {
+      ok('Edit done opens "Edit done — Reel + FB, …" with the approval steps', (await page.$eval('#rvTitle', e => e.textContent)).startsWith('Edit done — Reel + FB'));
+      ok('…with the three steps, step 1 on', await page.$$eval('#rvBody .rv-steps li', ls => ls.length === 3 && ls[0].classList.contains('on')));
+      ok('…and says who gets the e-mail', (await page.$eval('#rvBody', b => b.textContent)).includes('Swami and Thirumal get an e-mail'));
+      ok('…an approver can approve it themselves', (await page.$$eval('#rvFtr .tk-btn', bs => bs.map(b => b.textContent.trim()))).includes('Approve it myself'));
+      await page.screenshot({ path: `${OUT}/rv-editdone.png` });
+      await page.fill('#rvLink', 'https://drive.google.com/file/d/new1/view');
+      await page.click('#rvFtr .tk-btn.primary'); await page.waitForTimeout(700);
+      ok('sent — the server is told, to e-mail the approvers', apiCalls.some(c => c.action === 'video-review-notify' && c.listingId === 'e4' && c.cut === 'igReel'), JSON.stringify(apiCalls));
+      ok('…and the toast says they were e-mailed', (await page.$eval('#toast', t => t.textContent)).includes('e-mailed to Swami and Thirumal'), await page.$eval('#toast', t => t.textContent));
+      ok('…the card waits, in Editing, with "Review" for an approver', !!await page.$(`.ed-active ${card} .ed-rv.wait`) && await goText() === 'Review', await goText());
+    } else {
+      await page.fill('#rvLink', 'https://drive.google.com/file/d/new2/view');
+      await page.click('#rvFtr .tk-btn:not(.primary):not(.ghost)'); await page.waitForTimeout(700);
+      ok('"Approve it myself": the edit is done and approved, at once', !!await page.$(`.ed-done ${card} .ed-rv.ok`));
+      ok('…the approved video is its final link', await page.evaluate(() => window.trackApi.finalLinkOf(window.trackApi.listings().find(l => l.id === 'e4'), 'igReel')?.url) === 'https://drive.google.com/file/d/new2/view');
+      ok('…and My Day\'s list is told', apiCalls.some(c => c.action === 'video-review-notify' && c.listingId === 'e4'));
+    }
+    await page.context().close();
+  }
 }
 
 // ── Every other state of the Editor, for review: dialogs, the sheet, one editor's work, the card page ──

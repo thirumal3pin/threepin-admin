@@ -52,8 +52,8 @@ await p.screenshot({ path: 'tests/out/tags-board.png' });
 ok('a tile shows its tags', JSON.stringify(await tileTags('a')) === '["Resale"]', JSON.stringify(await tileTags('a')));
 ok('…a tile with none shows none', (await tileTags('b')).length === 0);
 ok('…each tag in its own colour, shaped like a tag (Resale is a green tag, white text)', await p.$eval('.tk-card[data-id="a"] .tk-tag', e => e.classList.contains('tc2') && getComputedStyle(e).backgroundColor === 'rgb(21, 128, 61)' && getComputedStyle(e).color === 'rgb(255, 255, 255)' && /polygon/.test(getComputedStyle(e).clipPath)), await p.$eval('.tk-card[data-id="a"] .tk-tag', e => e.className + ' ' + getComputedStyle(e).color));
-await p.evaluate(() => openDetail('a')); await settle();
-ok('the listing\'s summary has the tag picker with its tags', await p.$eval('#dpBody .tk-sum-tags', e => /Resale/.test(e.textContent)) && !!(await p.$('#dpBody .tk-sum-tags .tg-in')));
+await p.evaluate(() => openDetail('a')); await settle(); await p.evaluate(() => cpGo('cpOwner')); await p.waitForTimeout(600);
+ok('the listing\'s summary has the tag picker with its tags', await p.$eval('#dpBody .cp-tags', e => /Resale/.test(e.textContent)) && !!(await p.$('#dpBody .cp-tags .tg-in')));
 await p.focus('#dpBody .tg-in'); await settle();
 let sug = await p.$$eval('#dpBody .tg-sug.open .tg-opt', o => o.map(e => e.textContent.trim()));
 ok('focusing it offers the other tags (not the ones on it), starting four first', JSON.stringify(sug) === JSON.stringify(['Collab', 'New Dev.', 'Plot']), JSON.stringify(sug));
@@ -69,7 +69,7 @@ ok('a new word is offered as Create', /Create\s*“Sea view”/.test(await p.$ev
 await p.keyboard.press('Enter'); await settle();
 ok('…Enter creates it on the spot', (await lst('a')).tags.includes('Sea view'));
 ok('the change is in the timeline', (await p.evaluate(() => window.__hist || [])).some(t => /Tag added: <b>Sea view<\/b>/.test(t)));
-await p.evaluate(() => openDetail('b')); await settle();
+await p.evaluate(() => openDetail('b')); await settle(); await p.evaluate(() => cpGo('cpOwner')); await p.waitForTimeout(600);
 await p.focus('#dpBody .tg-in'); await settle();
 sug = await p.$$eval('#dpBody .tg-sug.open .tg-opt', o => o.map(e => e.textContent.trim()));
 ok('another listing now gets the new tag offered too', sug.includes('Sea view'), JSON.stringify(sug));
@@ -164,7 +164,7 @@ ok('no page errors', !errs.length, errs.join(' | '));
 
 console.log('On a phone');
 const ph = await open(390);
-await ph.p.evaluate(() => openDetail('a')); await ph.p.waitForTimeout(300);
+await ph.p.evaluate(() => openDetail('a')); await ph.p.waitForTimeout(300); await ph.p.evaluate(() => cpGo('cpOwner')); await ph.p.waitForTimeout(600);
 ok('the picker fits a 390px screen (no sideways scroll)', await ph.p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
 await ph.p.focus('#dpBody .tg-in'); await ph.p.waitForTimeout(200);
 ok('…its suggestions stay on screen', await ph.p.$eval('#dpBody .tg-sug.open', e => e.getBoundingClientRect().right <= innerWidth));
@@ -173,7 +173,7 @@ ok('Posting Properties with tags fits too', await ph.p.evaluate(() => document.d
 // The longest tag allowed: its ✕ stays inside the chip, and the filter button cannot push the page sideways.
 const LONG = 'W'.repeat(32);
 await ph.p.evaluate(l => window.trackApi.mutate('c', x => { x.tags = [l]; }), LONG); await ph.p.waitForTimeout(200);
-await ph.p.evaluate(() => { toggleView('board'); openDetail('c'); }); await ph.p.waitForTimeout(300);
+await ph.p.evaluate(() => { toggleView('board'); openDetail('c'); }); await ph.p.waitForTimeout(300); await ph.p.evaluate(() => cpGo('cpOwner')); await ph.p.waitForTimeout(600);
 ok('a 32-character tag keeps its ✕ visible on a phone', await ph.p.evaluate(() => { const chip = document.querySelector('#dpBody .tg .tk-tag'), x = chip.querySelector('.tg-x'); const c = chip.getBoundingClientRect(), r = x.getBoundingClientRect(); return r.width > 0 && r.right <= c.right + 1 && c.right <= innerWidth; }));
 await ph.p.evaluate(() => { closeDetail(); toggleView('posting'); pgMode('sheet'); pgFiltersToggle(); }); await ph.p.waitForTimeout(400);
 ok('…and in Posting Filters it does not make the page scroll sideways', await ph.p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), await ph.p.evaluate(() => document.documentElement.scrollWidth));

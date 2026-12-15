@@ -104,15 +104,17 @@ async function open(viewport) {
 
 const p = await open({ width: 1440, height: 950 });
 const last = id => p.evaluate(i => { const s = window.__saved.filter(x => x.id === i); return s[s.length - 1] || null; }, id);
-const openListing = async id => { await p.evaluate(i => window.openDetail(i), id); await p.waitForSelector('#bpSec'); await p.waitForTimeout(150); };
+// The card page's sections are folds (closed when done): open them all, as a person would to work in them.
+const openAll = async pg => { await pg.waitForTimeout(200); await pg.evaluate(() => document.querySelectorAll('#dp details.cp-sec, #dp details.bp-text').forEach(d => { d.open = true; })); };
+const openListing = async id => { await p.evaluate(i => window.openDetail(i), id); await p.waitForSelector('#bpSec', { state: 'attached' }); await openAll(p); await p.waitForTimeout(150); };
 const typeCode = async v => { await p.fill('#bpCode', v); await p.dispatchEvent('#bpCode', 'input'); await p.waitForTimeout(80); };
 const stageKey = async id => { const s = await last(id); return s ? STAGES.find(x => x.id === s.stageId).key : null; };
 
-section('The listing: no owner chat; the brochure panel sits under Notes');
+section('The listing: no owner chat; the brochure panel in Photos & brochure');
 await openListing('l1');
 ok('The owner conversation is gone', !(await p.$('#dpConvo')) && !/SHOULD NOT BE SHOWN/.test(await p.textContent('#dpBody')));
-const order = await p.$$eval('.tk-dp-side > .tk-sec', s => s.map(e => (e.querySelector('.tk-sec-hdr') || {}).textContent.trim().split(/\s/)[0]));
-ok('Right pane: Notes, then Brochure, then Timeline', order.join() === 'Notes,Brochure,Timeline', JSON.stringify(order));
+const order = await p.$$eval('.tk-dp-side > *', s => s.map(e => (e.querySelector('.cp-h2') || {}).textContent.trim().split(/\s/)[0]));
+ok('Right pane: Notes, then Timeline; the brochure in the main column', order.join() === 'Notes,Timeline' && !!(await p.$('.cp-main #cpMedia #bpSec')), JSON.stringify(order));
 ok('"Brochure created" is information, not a box to tick', !(await p.$('#bpSec input[type=checkbox]')) && /Brochure not created/.test(await p.textContent('#bpStatus')));
 ok('Brochure not created, Generate disabled until filled', /Brochure not created/.test(await p.textContent('#bpSec')) && await p.$eval('#bpCheck .tk-btn.primary', b => b.disabled));
 ok('The checklist names what is missing', /Property code/.test(await p.textContent('#bpCheck')) && /Photos link/.test(await p.textContent('#bpCheck')) && /Description/.test(await p.textContent('#bpCheck')));
@@ -194,8 +196,9 @@ ok('A new code is welcomed', /new code/.test(await p.textContent('#bpVerdict')))
 s = await last('l2');
 // Checked before any other field is saved: a later save writes the whole listing and would hide a lost code.
 ok('Leaving the code box saves the typed code', s && s.brochure && s.brochure.code === 'KOTV0007', JSON.stringify(s && s.brochure));
-await p.evaluate(() => window.openDetail('l2')); await p.waitForTimeout(150);
+await p.evaluate(() => window.openDetail('l2')); await openAll(p); await p.waitForTimeout(150);
 ok('…and it is still there after a redraw', await p.$eval('#bpCode', e => e.value) === 'KOTV0007');
+if (await p.$('#bpSec .bp-title-edit') && await p.isVisible('#bpSec .bp-title-edit')) await p.click('#bpSec .bp-title-edit');   // the title shows as sent; Change opens the box
 await p.fill('#bpTitle', '4BHK Villa near ECR'); await p.dispatchEvent('#bpTitle', 'change');
 ok('Still blocked without photos and description', await p.$eval('#bpCheck .tk-btn.primary', b => b.disabled));
 await p.fill('#bpPhotos', 'https://drive.google.com/drive/folders/kotv'); await p.dispatchEvent('#bpPhotos', 'change');
@@ -381,13 +384,13 @@ await p.close();
 
 section('On a phone');
 const ph = await open({ width: 390, height: 844 });
-await ph.evaluate(() => window.openDetail('l2')); await ph.waitForSelector('#bpSec'); await ph.waitForTimeout(200);
+await ph.evaluate(() => window.openDetail('l2')); await ph.waitForSelector('#bpSec', { state: 'attached' }); await openAll(ph); await ph.waitForTimeout(200);
 const wide = await ph.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok('Listing with the brochure panel does not scroll sideways', wide <= 2, wide);
 section('Mapping is by hand: set it, change it, remove it');
 const um = await ph.evaluate(() => ({ t: /Map to a property|Change mapping/.test(document.body.innerText), b: !!document.querySelector('[onclick*="openMapProperty"]'), h: /maps from the customer conversation/i.test(document.body.innerText) }));
 ok('An unmapped listing offers Map to a property', um.t && um.b, JSON.stringify(um));
-await ph.evaluate(() => window.openDetail('l5')); await ph.waitForTimeout(200);
+await ph.evaluate(() => window.openDetail('l5')); await openAll(ph); await ph.waitForTimeout(200);
 ok('A mapped listing can be changed or removed', await ph.evaluate(() => document.querySelectorAll('[onclick*="openMapProperty"]').length >= 1 && /Change or remove mapping/.test(document.body.innerText)));
 await ph.evaluate(() => window.openMapProperty('l5')); await ph.waitForTimeout(200);
 ok('…and the picker offers to unmap it', await ph.evaluate(() => !!document.querySelector('#mapList .tk-pick.clear')));

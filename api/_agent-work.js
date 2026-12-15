@@ -41,6 +41,7 @@
 import { createHash, createHmac, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue } from 'firebase-admin/firestore';
+import { videoReviewNotify } from './_video-review.js';
 import { getDb } from './_bot-shared.js';
 import { writeLead, readLeads } from './_lead-views.js';
 import * as AA from '../shared-assets/agent-access.js';
@@ -1412,6 +1413,8 @@ const AGENT_ACTIONS = {
   // Admins, the property's primary agent, or whoever approved it (grantChange checks).
   revoke: (db, u, b) => grantChange(db, u, b, 'revoke'), 'hide-contact': (db, u, b) => grantChange(db, u, b, 'hide'),
   'grant-extend': (db, u, b) => grantChange(db, u, b, 'extend'),
+  // Shoot & Media: a video draft sent for approval or decided — e-mail the approvers, keep My Day's list.
+  'video-review-notify': videoReviewNotify,
 };
 const ADMIN_WORK = {
   ...LISTING_ADMIN,

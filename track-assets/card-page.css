@@ -1,0 +1,236 @@
+/* ═══════ The card page: one property's full record (Shoot & Media board) ═══════
+   Owner, 15 Dec 2026 — rework for "too clumsy, repeated details, no organised structure".
+   Scoped to #dp.dp-cp (the full record), set by openDetail; the Editor's view of a card and a
+   series card keep their own look. Loaded last.
+   Layout: header (name, code, facts, owner — once) → where it stands (journey, stage, next step,
+   what is still open) → sections as folds in the order the work happens. Notes + timeline beside
+   it on a laptop; on a phone notes come right under the status and a bottom bar holds Call, Maps
+   and the next step. Sizes on a 4px rhythm; one orange filled button in view (the next step). */
+
+/* ── Shared bits used outside the card page too (the edit rows' hint) ── */
+#dp .cp-hint { font-size: 12.5px; line-height: 1.45; color: var(--ink3); margin: 2px 0 10px; text-wrap: pretty; }
+
+/* ── Header ── */
+#dp.dp-cp .dp-hdr { align-items: flex-start; gap: 12px 16px; padding: 14px 20px 12px; }
+#dp.dp-cp .dp-head-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#dp.dp-cp .dp-title { font-size: 22px; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+#dp.dp-cp .dp-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; color: var(--ink2); }
+#dp .dp-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+#dp .dp-acts:empty { display: none; }
+.cp-facts-line, .cp-owner-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.cp-facts-line .sl-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cp-facts-line .tk-code { font-size: 12px; padding: 3px 8px; }
+.cp-facts-line .tk-code.muted { background: var(--bg2); color: var(--ink3); font-style: normal; font-weight: 500; }
+.cp-loc { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--ink); }
+.cp-loc i, .cp-owner-line > i { color: var(--ink4); font-size: 12px; }
+.cp-owner-line b { font-weight: 600; color: var(--ink); }
+.cp-mini { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.cp-mini:hover { border-color: var(--brand-line, var(--brand)); }
+.cp-mini .fa-whatsapp { color: #128C4B; }
+.cp-mini .fa-phone { color: var(--ink3); font-size: 11px; }
+:root[data-theme="dark"] .cp-mini .fa-whatsapp { color: #4ADE80; }
+
+/* The ⋯ menu: Merge and Delete, out of the way */
+.cp-more-b { min-width: 38px; justify-content: center; }
+.cp-menu { position: fixed; inset: auto; margin: 0; padding: 6px; min-width: 220px; border: 1px solid var(--border); border-radius: var(--r2, 12px); background: var(--card); color: var(--ink); box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, .18)); }
+/* Under its button, flipping up when there is no room below (modern-web-guidance: ui-components/menu) */
+@supports (position-area: block-end) {
+  .cp-menu { position-area: block-end span-inline-start; position-try-fallbacks: flip-block; margin-top: 6px; }
+}
+.cp-menu button { display: flex; width: 100%; align-items: center; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.cp-menu button:hover, .cp-menu button:focus-visible { background: var(--bg2); }
+.cp-menu button.bad { color: var(--red, #B91C1C); }
+
+/* ── Body: the work, and the notes beside it; centred, never stretched ── */
+#dp.dp-cp .dp-body { max-width: none; padding: 18px 20px 60px; }
+#dp.dp-cp .dp-body > * { max-width: none; margin: 0; }
+#dp.dp-cp .cp-main, #dp.dp-cp .cp-side { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 1280px) {
+  #dp.dp-cp .dp-body { display: grid; grid-template-columns: minmax(0, 800px) minmax(320px, 380px); justify-content: center; gap: 24px; overflow: hidden; padding-bottom: 0; }
+  #dp.dp-cp .cp-main, #dp.dp-cp .cp-side { overflow-y: auto; min-height: 0; padding: 0 4px 48px 0; }
+}
+@media (max-width: 1279px) {
+  #dp.dp-cp .dp-body { display: flex; flex-direction: column; gap: 12px; }
+  #dp.dp-cp .cp-main, #dp.dp-cp .cp-side { display: contents; }
+  #dp.dp-cp .cp-main > *, #dp.dp-cp .cp-side > * { order: 3; width: 100%; max-width: 800px; margin-inline: auto; }
+  #dp.dp-cp .tk-dupe, #dp.dp-cp .cp-now { order: 1; }
+  #dp.dp-cp .cp-notes { order: 2; }
+  #dp.dp-cp .cp-tl { order: 5; }
+}
+
+/* ── Where it stands ── */
+.cp-now { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r2, 12px); background: var(--card); }
+.cp-stagebox { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.cp-stagebox label { font-size: 13px; font-weight: 600; color: var(--ink3); }
+.cp-stagebox .tk-sel { width: auto; min-width: 190px; font-size: 14px; font-weight: 600; padding: 8px 12px; }
+.cp-age { font-size: 12.5px; color: var(--ink3); }
+.cp-age.warn { color: var(--amber, #B45309); font-weight: 600; }
+.cp-age.bad { color: var(--red, #B91C1C); font-weight: 600; }
+
+/* The journey: five steps, each a jump to its section */
+.cp-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cp-step { position: relative; min-width: 0; }
+.cp-step + .cp-step::before { content: ''; position: absolute; top: 15px; left: calc(-50% + 14px); right: calc(50% + 14px); height: 2px; background: var(--border); }
+.cp-step.done + .cp-step::before { background: var(--green, #15803D); }
+.cp-step button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 4px 2px 6px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.cp-step button:hover { background: var(--bg2); }
+.cp-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 4px; border-radius: 50%; border: 2px solid var(--border2, var(--border)); background: var(--card); font-size: 11px; color: #fff; }
+.cp-step.done .cp-dot { background: var(--green, #15803D); border-color: var(--green, #15803D); }
+.cp-step.now .cp-dot { border-color: var(--amber, #D97706); box-shadow: inset 0 0 0 6px var(--card), inset 0 0 0 11px var(--amber, #D97706); }
+.cp-step.cur .cp-dot { border-color: var(--brand); background: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 22%, transparent); }
+.cp-st-t { font-size: 13px; font-weight: 600; color: var(--ink2); }
+.cp-st-s { font-size: 12px; color: var(--ink3); line-height: 1.3; overflow-wrap: anywhere; }
+.cp-step.todo .cp-st-t { color: var(--ink3); font-weight: 500; }
+.cp-step.cur .cp-st-t { color: var(--brand-ink, var(--brand)); font-weight: 700; }
+
+/* The next step: the one orange button in view */
+.cp-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--card))); }
+.cp-next-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.cp-next-t b { font-size: 15px; color: var(--ink); }
+.cp-next-t > span:not(.cp-k) { font-size: 13px; color: var(--ink2); }
+.cp-next .tk-btn.primary { min-height: 40px; padding: 0 18px; font-size: 14px; font-weight: 700; }
+.cp-k { font-size: 12px; font-weight: 600; color: var(--ink3); }
+.cp-next .cp-k { color: var(--brand-ink, var(--ink3)); }
+.cp-warn { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; color: var(--amber, #B45309); }
+.cp-warn.bad { color: var(--red, #B91C1C); }
+.cp-open { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cp-open .cp-k { margin-right: 4px; }
+.cp-blk { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; color: var(--amber, #B45309); background: var(--amber-bg, #FEF3C7); }
+:root[data-theme="dark"] .cp-blk { background: color-mix(in srgb, #F59E0B 16%, transparent); color: #FBBF24; }
+.cp-blk-more { display: contents; }
+.cp-blk-more summary { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; color: var(--ink2); background: var(--bg2); cursor: pointer; list-style: none; }
+.cp-blk-more summary::-webkit-details-marker { display: none; }
+.cp-blk-more[open] summary { display: none; }
+
+/* ── Sections: a fold each, its state on the closed line ── */
+.cp-sec { border: 1px solid var(--border); border-radius: var(--r2, 12px); background: var(--card); }
+.cp-sh { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 54px; padding: 10px 16px; cursor: pointer; list-style: none; border-radius: var(--r2, 12px); }
+.cp-sh::-webkit-details-marker { display: none; }
+.cp-sh::before { content: ''; flex: none; width: 8px; height: 8px; margin-right: 2px; border-right: 2px solid var(--ink3); border-bottom: 2px solid var(--ink3); transform: rotate(-45deg); transition: transform .15s ease; }
+details[open] > .cp-sh::before { transform: rotate(45deg) translate(-2px, -1px); }
+.cp-sh:hover { background: var(--bg2); }
+details[open] > .cp-sh { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.cp-h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--ink); }
+.cp-chip { flex: none; max-width: 60%; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; color: var(--ink2); background: var(--bg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-chip.ok { color: var(--green, #15803D); background: var(--green-bg, #DCFCE7); }
+.cp-chip.now { color: var(--brand-ink, var(--ink)); background: var(--brand-soft, var(--bg2)); }
+.cp-chip.bad { color: var(--red, #B91C1C); background: var(--red-bg, #FEE2E2); }
+:root[data-theme="dark"] .cp-chip.ok { background: color-mix(in srgb, #22C55E 16%, transparent); color: #4ADE80; }
+:root[data-theme="dark"] .cp-chip.bad { background: color-mix(in srgb, #EF4444 18%, transparent); color: #F87171; }
+.cp-body { padding: 4px 16px 16px; border-top: 1px solid var(--border); }
+.cp-h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 650; color: var(--ink); }
+.cp-body > .cp-h3:first-child { margin-top: 12px; }
+.cp-text { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Facts: label above value, in columns that fit the width */
+.cp-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 20px; margin: 12px 0; }
+.cp-facts > div { min-width: 0; }
+.cp-facts > .wide { grid-column: 1 / -1; }
+.cp-facts dt { font-size: 12.5px; font-weight: 500; color: var(--ink3); margin: 0 0 3px; }
+.cp-facts dd { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.cp-facts dd .tk-sel { width: auto; min-width: 160px; }
+.cp-sub { font-size: 12.5px; color: var(--ink3); }
+.cp-sub.bad, .cp-bad { color: var(--red, #B91C1C); font-weight: 600; }
+.cp-acts-in { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cp-miss { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; font-size: 13px; color: var(--amber, #B45309); }
+.cp-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+.cp-lab { font-size: 12.5px; font-weight: 500; color: var(--ink3); }
+#dp .tk-muted { color: var(--ink3); font-weight: 400; }
+.cp-check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.cp-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.cp-body .tk-btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* Controls written for the old boxes, read the same way inside a section */
+#dp.dp-cp .cp-body .tk-kv { padding: 10px 0; border-bottom: 1px solid var(--border); align-items: center; font-size: 14px; }
+#dp.dp-cp .cp-body .tk-kv > span:first-child { font-size: 13px; color: var(--ink2); }
+#dp.dp-cp .cp-body .tk-kv:has(+ .tk-kv > span:first-child:empty) { border-bottom: 0; }
+#dp.dp-cp .cp-flat, #dp.dp-cp .cp-body .tk-sec { border: 0; padding: 0; margin: 0; background: none; border-radius: 0; box-shadow: none; }
+#dp.dp-cp .cp-body .tk-brief { margin-top: 4px; }
+#dp.dp-cp .tk-docs-x { margin-top: 10px; }
+
+/* A fold inside a section (outlets, earlier timeline) */
+.cp-fold { margin-top: 12px; border-top: 1px solid var(--border); }
+.cp-fold > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 44px; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; list-style: none; }
+.cp-fold > summary::-webkit-details-marker { display: none; }
+.cp-fold > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 4px 0 2px; border-right: 2px solid var(--ink3); border-bottom: 2px solid var(--ink3); transform: rotate(-45deg); transition: transform .15s ease; }
+.cp-fold[open] > summary::before { transform: rotate(45deg) translate(-2px, -1px); }
+.cp-fold > summary .cp-sub { font-weight: 400; }
+
+/* The brochure, inside Photos & brochure: its state line is the section's chip */
+#dp.dp-cp .cp-body #bpSec { border: 0; padding: 0; margin: 12px 0 0; background: none; }
+#dp.dp-cp #bpSec .bp-hdr { display: none; }
+#dp.dp-cp #bpSec .bp-text { margin-top: 14px; }
+#dp.dp-cp #bpSec .tk-btn.primary:disabled { background: var(--bg2); border-color: var(--border); color: var(--ink3); opacity: 1; cursor: not-allowed; }
+#dp.dp-cp #bpSec .bp-sent { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 6px; font-size: 14px; color: var(--ink2); }
+#dp.dp-cp #bpSec .bp-sent b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+#dp.dp-cp #bpSec .bp-sent[hidden] { display: none; }
+#dp.dp-cp #bpSec .bp-l[for="bpCode"]:has(+ .bp-mapped), #dp.dp-cp #bpSec .bp-mapped { display: none; }
+
+/* Who is waiting: a fold like the others */
+#dp.dp-cp #dpBuyers .cp-chip { background: none; color: var(--brand-ink, var(--ink2)); }
+#dp.dp-cp #dpBuyers[open] .cp-chip { display: none; }
+
+/* ── Side: notes, then the timeline ── */
+.cp-notes { border: 1px solid var(--border); border-radius: var(--r2, 12px); background: var(--card); }
+.cp-notes > .cp-sh { justify-content: flex-start; }
+.cp-notes .cp-h2 { flex: none; }
+.cp-last { flex: 1; min-width: 0; margin-left: auto; font-size: 13px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.cp-notes[open] .cp-last { display: none; }
+.cp-notes .cp-body { padding-top: 12px; }
+.cp-tl { padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: var(--r2, 12px); background: var(--card); }
+.cp-tl .cp-h2 { display: block; margin-bottom: 4px; }
+.cp-meta { margin: 0 0 10px; font-size: 12.5px; color: var(--ink3); }
+
+/* ── Phone bottom bar: hidden on wider screens ── */
+.cp-bar { display: none; }
+
+/* ── Phone ── */
+@media (max-width: 760px) {
+  #dp.dp-cp .dp-hdr { flex-wrap: wrap; padding: 10px 14px; }
+  #dp.dp-cp .dp-hdr > .tk-btn.ghost { order: 0; }
+  #dp.dp-cp .dp-acts { order: 1; margin-left: auto; }
+  #dp.dp-cp .dp-head-main { order: 2; flex-basis: 100%; }
+  #dp.dp-cp .dp-title { font-size: 19px; }
+  #dp.dp-cp .dp-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 96px; }
+  /* The bar has Call owner; the header keeps WhatsApp */
+  #dp.dp-cp:has(.cp-bar) .cp-call { display: none; }
+  #dp.dp-cp .cp-body .tk-btn, #dp.dp-cp .cp-body .tk-link, #dp.dp-cp .cp-body .tk-seg-b { min-height: 44px; }
+  #dp.dp-cp .cp-body .tk-link { display: inline-flex; align-items: center; }
+  .cp-now { padding: 14px 12px; }
+  .cp-steps { margin-inline: -4px; }
+  .cp-st-t { font-size: 12px; }
+  .cp-st-s { font-size: 11.5px; }
+  .cp-stagebox .tk-sel { flex: 1 1 160px; }
+  .cp-sh { padding: 8px 12px; }
+  .cp-body { padding: 4px 12px 14px; }
+  .cp-facts { grid-template-columns: minmax(0, 1fr); }
+  .cp-chip { max-width: 55%; }
+  /* The next step lives in the bar; the status keeps its words */
+  #dp.dp-cp:has(.cp-bar .tk-btn.primary) .cp-next .tk-btn { display: none; }
+  .cp-bar { display: flex; gap: 8px; position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); box-shadow: 0 -6px 18px rgba(0, 0, 0, .06); }
+  .cp-bar .tk-btn { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cp-bar .tk-btn.primary { flex: 1.6 1 0; }
+}
+
+/* ── Touch: every control at least 44px ── */
+@media (pointer: coarse) {
+  #dp.dp-cp .tk-btn, #dp.dp-cp .cp-mini, #dp.dp-cp .tk-sel, #dp.dp-cp .dp-rename, #dp.dp-cp .tk-seg-b,
+  #dp.dp-cp .cp-blk-more summary, #dp.dp-cp .tk-docs-x summary, #dp.dp-cp .tk-cutlog summary { min-height: 44px; }
+  #dp.dp-cp .tk-link { display: inline-flex; align-items: center; min-height: 44px; }
+  #dp.dp-cp .dp-rename { min-width: 44px; }
+  #dp.dp-cp .tg-in { min-height: 44px; }
+  #dp.dp-cp .tg-x { min-width: 32px; min-height: 32px; }
+  #dp.dp-cp .cp-step button { min-height: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-sh::before, .cp-fold > summary::before { transition: none; }
+}
+
+/* The brochure title shown as sent: its label needs no "sent as" of its own */
+#dp.dp-cp #bpSec .bp-l[for="bpTitle"]:has(+ .bp-sent:not([hidden])) .tk-opt { display: none; }
+
+/* Journey sub-labels: the lead-in ("Approved · ", "Shot ") only where there is room. */
+@media (max-width: 760px) { #dp.dp-cp .cp-st-x { display: none; } }
+/* The watchman's Call sits in a fact, at the same height as the buttons below it. */
+#dp.dp-cp .cp-inbtn { margin-left: 8px; vertical-align: middle; }

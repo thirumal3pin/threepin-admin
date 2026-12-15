@@ -75,7 +75,7 @@ ok('Before: the tile has the lead\'s words', /Mylapore/.test(await tile(page)));
 
 // 1. The card page: a ✎ beside the name and an Edit details button at the top.
 await page.evaluate(() => openDetail('lst_m')); await page.waitForTimeout(400);
-ok('The card page: ✎ beside the name, and Edit details at the top', !!(await page.$('#dpTitle .dp-rename')) && !!(await page.$('.tk-sum-acts button:has-text("Edit details")')));
+ok('The card page: ✎ beside the name, and Edit details at the top', !!(await page.$('#dpTitle .dp-rename')) && !!(await page.$('#dpActs button:has-text("Edit details")')));
 await page.click('#dpTitle .dp-rename'); await page.waitForTimeout(200);
 ok('…✎ opens Edit details with the Title ready to type', await page.evaluate(() => document.getElementById('mModal').classList.contains('open') && document.activeElement.id === 'mm_title'));
 await page.fill('#mm_title', '2BHK Flat, Loganathan Colony');
@@ -86,7 +86,7 @@ await page.click('#mModal .tk-btn.primary'); await page.waitForTimeout(400);
 let x = await card(page);
 ok('Saved on the card: name, sale or rent, type, size, UDS, price', x.title === '2BHK Flat, Loganathan Colony' && x.deal === 'rent' && x.propType === 'villa' && x.sqft === '1,300' && x.uds === '450' && x.askingPrice === '₹45,000/month', JSON.stringify(x));
 ok('…the card page shows the new name', /2BHK Flat, Loganathan Colony/.test(await page.textContent('#dpTitle')));
-const chips = await page.evaluate(() => (document.querySelector('#dpBody .tk-sum .sl-chips') || {}).textContent || '');
+const chips = await page.evaluate(() => (document.querySelector('#dpSub .sl-chips') || {}).textContent || '');
 ok('The card page\'s chips show them — over what was read from the chat', /For rent/.test(chips) && /Villa/.test(chips) && /1,300 sqft/.test(chips) && /450 sqft UDS/.test(chips) && /₹45,000\/month/.test(chips) && !/1,225 sqft|For sale|Apartment|Expected price/.test(chips), chips);
 await page.screenshot({ path: join(OUT, 'card-page.png') });
 await page.evaluate(() => closeDetail()); await page.waitForTimeout(300);
@@ -98,8 +98,9 @@ await page.evaluate(l => window.applyTrackLeadsSnapshot([{ ...l, budget: 'Now as
 x = await card(page);
 ok('A later change on the CRM lead does not undo them', x.title === '2BHK Flat, Loganathan Colony' && x.askingPrice === '₹45,000/month', JSON.stringify({ title: x.title, askingPrice: x.askingPrice }));
 
-// 3. Use MYLA0004's details: filled, marked, saved only on Save.
+// 3. Use MYLA0004's details: filled, marked, saved only on Save. (In Property & owner, opened.)
 await page.evaluate(() => openDetail('lst_m')); await page.waitForTimeout(400);
+await page.evaluate(() => cpGo('cpOwner')); await page.waitForTimeout(400);
 await page.click('button:has-text("Use MYLA0004\'s details")'); await page.waitForTimeout(500);
 const f = await page.evaluate(() => ({ title: mm_title.value, price: mm_askingPrice.value, sqft: mm_sqft.value, uds: mm_uds.value, deal: mm_deal.value, type: mm_propType.value, loc: mm_location.value,
   marked: [...document.querySelectorAll('#mModal .mm-filled')].map(e => e.id), note: document.getElementById('mmFrom').textContent }));

@@ -77,7 +77,8 @@ check('…the delivery date when it comes first', pr({ status: 'planned', by: 'R
 check('Delivery due today is today, not late', pr({ status: 'active', by: 'R', startedAt: 1, dueAt: D0 + 10 * H }, { shot: true }).today);
 check('Delivery yesterday is late', pr({ status: 'active', by: 'R', startedAt: 1, dueAt: D0 - DAY }, { shot: true }).late);
 check('A shoot that has passed unshot is late', pr(null, { stageKey: 'shoot_scheduled', shootPlanned: true, shootAt: NOW - H }).late);
-check('A scheduled post is never "late" here (Posting confirms it)', !pr({ status: 'done', by: 'R', doneAt: 1 }, { shot: true, posts: { total: 1, scheduled: 1 }, postAt: NOW - H }).late);
+check('A scheduled post whose time passed today is not "late" (Posting confirms it)', !pr({ status: 'done', by: 'R', doneAt: 1 }, { shot: true, posts: { total: 1, scheduled: 1 }, postAt: Math.max(D0, NOW - H) }).late);
+check('…but a whole day gone by and still not live: passed, and late', (p => p.late && p.passed)(pr({ status: 'done', by: 'R', doneAt: 1 }, { shot: true, posts: { total: 1, scheduled: 1 }, postAt: D0 - 52 * DAY })));
 check('"Due soon" window is configurable', !priority({ edit: { status: 'planned', by: 'R', dueAt: D0 + 3 * DAY } }, { shot: true }, NOW, 2).soon && priority({ edit: { status: 'planned', by: 'R', dueAt: D0 + 3 * DAY } }, { shot: true }, NOW, 4).soon);
 check('A post planned for today (no time) is today, not late', pr({ status: 'planned', by: 'R' }, { shot: true, postAt: D0, postTimed: false }).today);
 check('No date, ranked last', pr({ status: 'planned', by: 'R' }, { shot: true }).rank === Infinity);

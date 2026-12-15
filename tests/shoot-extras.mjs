@@ -28,7 +28,9 @@ await p.route('**/*', r => {
 });
 await p.goto('http://track.local/propertytrack.html');
 await p.waitForFunction(() => window.__ready); await p.waitForTimeout(300);
-await p.evaluate(() => openDetail('v1')); await p.waitForTimeout(200);
+await p.evaluate(() => openDetail('v1')); await p.waitForTimeout(300);
+// On the card page the outlets are in Videos → Outlets and voice-over (folds): open them, as a person would.
+await p.evaluate(() => { cpGo('dpEdit'); document.getElementById('cpForFold').open = true; }); await p.waitForTimeout(300);
 
 let fails = 0;
 const ok = (l, c, d = '') => { if (!c) fails++; console.log((c ? '  ok  ' : '  FAIL ') + l + (c ? '' : ' — ' + d)); };
@@ -41,7 +43,7 @@ const blk = () => p.$eval('.tk-card[data-id="v1"] .tk-blockers', c => c.textCont
 const sel = l => `#dpFor select[aria-label="${l} voice"]`;
 ok('the Shoot section has no single whole-shoot Voice any more', !(await p.$('select[aria-label="Voice"]')));
 const rows = await p.$$eval('#dpFor .tk-brief-r', r => r.map(x => x.textContent.trim().split(/\s+/).slice(0, 2).join(' ')));
-ok('lists Insta Story, Insta Reel, FB Reel, YouTube, Collab, Ads', JSON.stringify(rows.map(r => r.replace(/\s*(Voice\?|—).*$/, ''))) === JSON.stringify(['Insta Story', 'Insta Reel', 'FB Reel', 'YouTube', 'Collab', 'Ads']), JSON.stringify(rows));
+ok('lists Story, Reel, FB Reel, YouTube, Collab, Ads (the names the edit rows use)', JSON.stringify(rows.map(r => r.replace(/\s*(Voice\?|—).*$/, '').split(/\s/)[0])) === JSON.stringify(['Story', 'Reel', 'FB', 'YouTube', 'Collab', 'Ads']), JSON.stringify(rows));
 ok('…voice is asked only for what is planned (none yet)', !(await p.$('#dpFor select')));
 await p.check('#dpFor input[aria-label="Insta Reel planned"]'); await settle();
 await p.check('#dpFor input[aria-label="YouTube planned"]'); await settle();
@@ -93,6 +95,7 @@ ok('an old "Instagram" tick shows as Insta Reel planned, and counts as not done'
 await steps('vI', 'igReel'); await settle();
 const vI = () => p.evaluate(() => window.trackApi.listings().find(l => l.id === 'vI'));
 ok('…its edit done folds it into the Reel for good', (await vI()).forPlan.igReel && !(await vI()).forPlan.insta && (await vI()).forDone.igReel && !/Insta Reel not done/.test(await p.$eval('.tk-card[data-id="vI"]', c => c.textContent)));
+await p.evaluate(() => { document.getElementById('dpEdit').open = true; document.getElementById('cpForFold').open = true; }); await settle();   // a new card: its folds opened again
 await p.uncheck('#dpFor input[aria-label="Insta Reel planned"]'); await settle();
 ok('…and un-planning it really un-plans it (nothing left stuck)', !(await reelBox('planned')) && !/Insta Reel/.test(await p.$eval('.tk-card[data-id="vI"]', c => c.textContent)));
 await p.evaluate(() => openDetail('v1')); await settle();

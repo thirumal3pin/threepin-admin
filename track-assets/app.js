@@ -1441,9 +1441,13 @@ function saveReason() {
 window.openReasonModal = openReasonModal; window.closeReasonModal = closeReasonModal; window.saveReason = saveReason;
 
 // ═══════ PERSISTENCE ═══════
+// The last save of each card, for a step that must follow it (video review: the server reads the card).
+const saving = new Map();
 function persist(x) {
   if (!window.trackFirebase) return;
-  window.trackFirebase.saveListing(x).catch(e => {
+  const p = Promise.resolve(window.trackFirebase.saveListing(x));
+  saving.set(x.id, p);
+  p.catch(e => {
     console.error('Save failed:', e);
     toast('Could not save — check your connection');
   });
@@ -1999,52 +2003,6 @@ window.createFromLead = createFromLead;
 // The top of the detail page answers what a person opening it asks first, all in one card:
 // who (name, number), what property (area, sale/rent, type, configuration, size, price), whose
 // it is (agent), where it stands (stage, days there) and when it came in and was last touched.
-function summaryHtml(x, lead, stage) {
-  const it = sellerItem(x);
-  const wa = telOf(it.phone).replace(/^\+/, '');
-  const chips = factChips(it.f, 4);
-  const agents = agentsOf(it);
-  const age = P.stageAge(x, stages, Date.now());
-  const when = ts => ts ? `${esc(fmtDateTime(ts))}<span class="tk-sum-sub">${esc(timeAgo(ts))}</span>` : '—';
-  const by = personName(x.updatedBy);
-  const rule = stage && P.stageDef(P.stageKeyOf(stage)) ? P.stageDef(P.stageKeyOf(stage)).rule : '';
-  return `<div class="tk-sec tk-sum">
-    <div class="tk-sum-head">
-      <div class="tk-sum-who">
-        <div class="tk-sum-name">${esc(it.name)}</div>
-        <div class="sl-phone">${it.phone ? `<a href="tel:${esc(telOf(it.phone))}">${esc(it.phone)}</a>${wa ? ` · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : '<span class="none">No number</span>'}
-          ${lead ? ` · <span class="tk-sum-ch">${esc(it.channel)}</span>` : ''}</div>
-      </div>
-      <div class="tk-sum-acts">
-        <button class="tk-btn sm" onclick="openEditModal('${x.id}')" title="Name, price, sale or rent, type, size, UDS — what the tile shows">✎ Edit details</button>
-        ${lead ? `<button class="tk-btn sm" onclick="openSellerPreview('${x.id}')">Preview</button>
-          <a class="tk-btn ghost sm" href="${esc(crmLeadHref(lead.id, x.id))}">Open in CRM →</a>`
-          : `<button class="tk-btn sm" onclick="openLinkLead('${x.id}')">Link a CRM lead</button>`}
-      </div>
-    </div>
-    <div class="tk-sum-prop">
-      <div class="sl-loc">${it.locality ? '📍 ' + esc(it.locality) : '<span class="sl-none">Area not given</span>'}</div>
-      ${chips ? `<div class="sl-chips">${chips}</div>` : ''}
-      ${it.missing.length ? `<div class="sl-miss">Missing: ${esc(it.missing.join(', '))} — add it with Edit details at the bottom</div>` : ''}
-    </div>
-    <div class="tk-sum-tags"><span class="tk-sum-k">Tags</span>${window.tagEditorHtml ? window.tagEditorHtml('l:' + x.id, x.tags) : tagChips(x.tags)}</div>
-    ${isAgentListing(x) ? agentListingBox(x) : ''}
-    <div class="tk-sum-grid">
-      <div class="tk-sum-f"><span>Agent</span><b class="${agents.length ? '' : 'none'}">👤 ${agents.length ? esc(agents.map(personName).join(' + ')) : 'Unassigned'}</b>${lead ? '<span class="tk-sum-sub">set on the CRM lead</span>' : ''}</div>
-      <div class="tk-sum-f stage"><span>Stage</span>
-        <select class="tk-sel sm" aria-label="Stage" onchange="changeStage('${x.id}', this.value)">
-          ${stages.map(s => `<option value="${s.id}"${s.id === x.stageId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}
-        </select>
-        <span class="tk-sum-sub${age.farOver ? ' bad' : age.over ? ' warn' : ''}">${age.days === 0 ? 'moved here today' : age.days + (age.days === 1 ? ' day' : ' days') + ' in this stage'}${age.target ? ' · aim ' + age.target + 'd' : ''}</span></div>
-      <div class="tk-sum-f"><span>Created</span><b>${when(it.intake)}</b></div>
-      <div class="tk-sum-f"><span>Last updated</span><b>${when(x.updatedAt)}</b>${by ? `<span class="tk-sum-sub">by ${esc(by)}</span>` : ''}</div>
-    </div>
-    ${rule ? `<div class="tk-hint">${esc(stage.name)}: ${esc(rule)}</div>` : ''}
-    ${x.dropReason ? `<div class="tk-hint bad">Dropped — ${esc(P.DROP_REASONS[x.dropReason] || x.dropReason)}</div>` : ''}
-    ${x.holdReason ? `<div class="tk-hint warn">On hold — ${esc(P.HOLD_REASONS[x.holdReason] || x.holdReason)}${x.holdUntil ? ', until ' + esc(fmtDate(x.holdUntil)) : ''}</div>` : ''}
-  </div>`;
-}
-
 // Redrawn after a tick or a save, the panel stays where it was scrolled — every scrolling part of it.
 const DP_SCROLLERS = ['#dpBody', '#dp .tk-dp-main', '#dp .tk-dp-side', '#dp'];
 function keepDpScroll() {
@@ -2057,6 +2015,124 @@ function keepDpScroll() {
 // How the card opens: 'full' (the whole record) or 'editor' (from the Editor, and an edit on the
 // Calendar: the basics, the shoot, the edits, the posts). A redraw of the open card keeps its mode.
 let dpMode = 'full';
+// ═══════ THE CARD PAGE ═══════
+// Owner, 15 Dec 2026: "too clumsy, repeated details, no organised structure, unable to identify the
+// details clearly". One property, read in the order the work happens: where it stands and the one
+// next step; then Property & owner → Approval & papers → Shoot → Videos → Photos & brochure. Each
+// section is a fold that says its state on its closed line and opens when it is the work of the
+// moment; one opened or closed by hand stays so while the card is open. Every fact is shown once:
+// the code, facts and owner in the header, the photos link only in the brochure. Notes and the
+// timeline sit beside it on a laptop and right under the status on a phone, where a bottom bar keeps
+// Call, Maps and the next step in reach.
+const cpOpen = { id: null, set: new Map() };
+let cpDrawnAt = 0;
+const cpChip = (text, cls) => `<span class="cp-chip${cls ? ' ' + cls : ''}">${esc(text)}</span>`;
+const cpSec = (id, title, chip, open, body) => `<details class="cp-sec" id="${id}"${open ? ' open' : ''} ontoggle="cpToggle('${id}', this.open)">
+    <summary class="cp-sh"><span class="cp-h2">${esc(title)}</span>${chip}</summary>
+    <div class="cp-body">${body}</div>
+  </details>`;
+// A fold opened or closed by a person (not by the page drawing itself) stays that way on redraws.
+window.cpToggle = (sec, open) => { if (performance.now() - cpDrawnAt > 150) cpOpen.set.set(sec, open); };
+// The ⋯ list opens under its button: CSS anchor positioning (the button is its implicit anchor);
+// where the browser has none, placed here from the button's box.
+window.cpMenuAt = b => {
+  if (window.CSS && CSS.supports('position-area', 'block-end')) return;
+  const m = document.getElementById('cpMore'), r = b.getBoundingClientRect();
+  if (m) { m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, window.innerWidth - r.right) + 'px'; m.style.left = 'auto'; }
+};
+// The journey steps and the status chips: open a section, bring it into view, focus what to do there.
+window.cpGo = (sec, focusId) => {
+  const d = document.getElementById(sec);
+  if (!d) return;
+  if (d.tagName === 'DETAILS' && !d.open) { d.open = true; cpOpen.set.set(sec, true); }
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  d.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  const f = (focusId && document.getElementById(focusId)) || d.querySelector('summary') || d;
+  setTimeout(() => f.focus({ preventScroll: true }), reduce ? 0 : 350);
+};
+// Where the property is on its way, from what is on the card (not from the stage someone picked).
+// A short day for the journey step: "6 Dec".
+const cpDay = ts => new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' });
+function cpJourney(x) {
+  const key = P.stageKeyOf(stageById(x.stageId));
+  const shot = isShot(x);
+  const pr = CFG.docProgress(x, config);
+  const agOk = !agreementNeeded(x) || agreementOf(x) === 'checked';
+  const papersDone = approvalOf(x) && agOk && (!pr.total || pr.done >= pr.total);
+  const papersAny = approvalOf(x) || pr.done > 0 || !!CFG.listingTypeOf(x);
+  const ks = cutsOfCard(x), es = ks.map(k => EF.cutEdit(x, k));
+  const cutsN = ks.length, cutsDone = es.filter(e => e.status === 'done').length, cutsAny = es.some(e => e.status);
+  const br = brochureOf(x);
+  const postKs = FOR_KEYS.map(([k]) => k).filter(k => forPlanned(x, k) && !EF.postless(k));
+  const pst = k => (window.pgPostsFor && window.pgPostsFor(x, [k])) || { live: 0, scheduled: 0 };
+  const liveN = postKs.filter(k => pst(k).live > 0).length, schedN = postKs.filter(k => !pst(k).live && pst(k).scheduled > 0).length;
+  const st = (done, any) => (done ? 'done' : any ? 'now' : 'todo');
+  const steps = [
+    { sec: 'dpTerms', name: 'Papers', state: st(papersDone, papersAny), sub: pr.total ? `${pr.done}/${pr.total} papers` : approvalOf(x) ? 'Approved' : 'Not approved', pre: pr.total ? (approvalOf(x) ? 'Approved · ' : 'Not approved · ') : '' },
+    { sec: 'cpShoot', name: 'Shoot', state: st(shot, !!x.shootAt), sub: shot ? (x.shootDoneAt ? cpDay(x.shootDoneAt) : 'Shot') : x.shootAt ? cpDay(x.shootAt) : 'Not booked', pre: shot && x.shootDoneAt ? 'Shot ' : '' },
+    { sec: 'dpEdit', name: 'Videos', state: st(cutsN > 0 && cutsDone === cutsN, shot && (cutsAny || cutsN > 0)), sub: !cutsN ? 'Not planned' : shot ? `${cutsDone}/${cutsN} edited` : `${cutsN} planned` },
+    { sec: 'cpMedia', name: 'Brochure', state: st(br === 'created', br === 'requested' || br === 'building' || !!x.photosLink), sub: br === 'created' ? 'Created' : br === 'requested' || br === 'building' ? 'On its way' : x.photosLink ? 'Photos in' : 'Not yet' },
+    { sec: 'dpEdit', name: 'Posted', state: st(postKs.length > 0 && liveN === postKs.length, liveN + schedN > 0), sub: postKs.length ? `${liveN}/${postKs.length} live` : 'Nothing planned' }
+  ];
+  // The step of the moment: papers never hold the work back, so it is the first open one after them
+  // (papers only while nothing else has started).
+  const cur = steps.slice(1).find(s => s.state !== 'done') || steps.find(s => s.state !== 'done');
+  if (cur) cur.state += ' cur';
+  const pre = ['new_listing', 'details', 'shoot_scheduled'].includes(key);
+  const open = {
+    cpOwner: ['new_listing', 'details'].includes(key),
+    dpTerms: pre && !papersDone,
+    cpShoot: !shot && !['dropped', 'closed'].includes(key),
+    dpEdit: shot ? !(cutsN > 0 && cutsDone === cutsN && liveN === postKs.length) : cutsAny,
+    cpMedia: shot && br !== 'created'
+  };
+  return { key, shot, steps, open, cutsN, cutsDone, ks, es, br, postKs, liveN, schedN };
+}
+// The one next thing, said in words, with the button that does it.
+function cpNext(x, J) {
+  const id = x.id;
+  if (['closed', 'dropped'].includes(J.key)) return null;
+  const who = x.shootAssignee ? ' · ' + shownShooter(x.shootAssignee) : '';
+  if (!J.shot) {
+    if (!x.address) return { title: 'Add the address', why: 'A shoot cannot be sent without one.', js: `openAccessModal('${id}')` };
+    if (!x.shootAt) return { title: 'Book the shoot', why: 'Pick the day, the time and who shoots.', js: `openShootModal('${id}')` };
+    const when = x.shootAt < Date.now() ? `Was due ${fmtDateTime(x.shootAt)} (${relDays(x.shootAt)})${who}` : `Shoot ${fmtDateTime(x.shootAt)}${who}`;
+    if (!x.ownerInformed && x.shootAt >= Date.now()) return { title: 'Tell the owner we are coming', why: when + '.', js: `setFlag('${id}','ownerInformed',true);openDetail('${id}')`, btn: 'Owner told' };
+    return { title: 'Mark the shoot done', why: when + ' — then tick what was shot and paste the Drive folder.', js: `openWrapModal('${id}')`, btn: 'Shoot done' };
+  }
+  const unplanned = J.ks.filter((k, i) => !J.es[i].status).length;
+  if (!J.cutsN || unplanned) return { title: 'Plan the edits', why: J.cutsN ? `${unplanned} of ${J.cutsN} not planned yet.` : 'Tick the outlets, then pick the editor and the day.', js: `openEditPlan('${id}')` };
+  if (J.cutsDone < J.cutsN) {
+    const on = J.ks.map((k, i) => (J.es[i].status === 'active' ? `${EF.cutLabel(x, k)}: ${J.es[i].by || 'someone'} is editing` : '')).filter(Boolean);
+    return { title: `Finish the edits — ${J.cutsDone} of ${J.cutsN} done`, why: on.join(' · '), js: `cpGo('dpEdit')`, btn: 'See the edits' };
+  }
+  if (!x.photosLink && J.br !== 'created') return { title: 'Add the Drive photos link', why: 'The brochure and Posting read it.', js: `cpGo('cpMedia','bpPhotos')`, btn: 'Add the link' };
+  if (J.br !== 'created' && J.br !== 'requested' && J.br !== 'building') {
+    const miss = BF.brochureCheck(x, inventory || [], listings).missing;
+    if (miss.includes('Description')) return { title: 'Write the brochure description', why: 'Specs, highlights, price, nearby landmarks — then Generate.', js: `cpGo('cpMedia','bpDesc')`, btn: 'Write it' };
+    if (miss.includes('Property code')) return { title: 'Give it a property code', why: 'Map it to the Property dashboard, or type a new code in the brochure.', js: `cpGo('cpMedia','bpCode')`, btn: 'Set the code' };
+    return miss.length ? { title: 'Finish the brochure details', why: 'Still needed: ' + miss.join(', ') + '.', js: `cpGo('cpMedia')`, btn: 'Go to the brochure' }
+      : { title: 'Generate the brochure', why: 'Everything it needs is filled in.', js: `cpGo('cpMedia','bpGenBtn')`, btn: 'Go to Generate' };
+  }
+  if (J.postKs.length && J.liveN < J.postKs.length) return { title: J.schedN ? 'Mark the posts live when they go out' : 'Schedule the posts', why: `${J.liveN} of ${J.postKs.length} live.`, js: `cpGo('dpEdit')`, btn: 'See the posts' };
+  return { title: 'All done', why: 'Shot, edited, brochure made and posted.' };
+}
+// A stage moved past the shoot while the booked shoot was never marked done: said, not hidden.
+function cpStageAhead(x, key, stage) {
+  if (!x.shootAt || x.shootDoneAt || ['dropped', 'closed', 'on_hold'].includes(key)) return '';
+  return P.ladderIndex(key) >= P.ladderIndex('shoot_done') ? `The stage says ${stage ? stage.name : key}, but the booked shoot (${fmtDay(x.shootAt)}) was never marked done.` : '';
+}
+// On a phone: the owner, the map and the next step, always in reach at the bottom.
+function cpBarHtml(x, next, tel) {
+  const map = !isShot(x) && mapHref(x);
+  const bits = [
+    tel ? `<a class="tk-btn" href="tel:${esc(tel)}"><i class="fa-solid fa-phone" aria-hidden="true"></i> Call owner</a>` : '',
+    map ? `<a class="tk-btn" href="${esc(map)}" target="_blank" rel="noopener"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Maps</a>` : '',
+    next && next.js ? `<button type="button" class="tk-btn primary" onclick="${next.js}">${esc(next.btn || next.title)}</button>` : ''
+  ].filter(Boolean);
+  return bits.length ? `<div class="cp-bar" role="toolbar" aria-label="Quick actions">${bits.join('')}</div>` : '';
+}
+
 function openDetail(id, mode) {
   const x = listings.find(l => l.id === id);
   if (!x) return;
@@ -2064,6 +2140,9 @@ function openDetail(id, mode) {
   if (mode === 'editor' || mode === 'full') dpMode = mode;
   else if (currentDetailId !== id || !document.getElementById('dp').classList.contains('open')) dpMode = 'full';
   document.getElementById('dp').classList.toggle('dp-ed', dpMode === 'editor' && !isSeriesCard(x));
+  // The card page's own look and header buttons; the editor's view and a series card have neither.
+  document.getElementById('dp').classList.remove('dp-cp');
+  { const a = document.getElementById('dpActs'); if (a) a.innerHTML = ''; }
   if (dpMode === 'editor' && !isSeriesCard(x)) return openEdDetail(x);
   if (currentDetailId === id && document.getElementById('dp').classList.contains('open')) keepDpScroll();
   if (isSeriesCard(x)) return openSeriesDetail(x);
@@ -2076,67 +2155,112 @@ function openDetail(id, mode) {
   const stage = stageById(x.stageId);
   const lead = x.leadId ? leadById(x.leadId) : null;
   const m = x.media || {};
-  // The name, renamed right here (✎ opens Edit details on the Title).
+  const it = sellerItem(x);
+  const tel = it.phone ? telOf(it.phone) : '', wa = tel.replace(/^\+/, '');
+  const J = cpJourney(x);
+  const next = cpNext(x, J);
+  if (cpOpen.id !== id) { cpOpen.id = id; cpOpen.set = new Map(); }
+  // A redraw of the card on screen (a tick, a save) leaves every fold as it is — nothing moves under the hand.
+  if (same) document.querySelectorAll('#dpBody details[id]').forEach(d => { if (d.id !== 'dpBuyers') cpOpen.set.set(d.id, d.open); });
+  const isOpen = (sec, dflt) => (cpOpen.set.has(sec) ? cpOpen.set.get(sec) : dflt);
+  const wide = window.matchMedia('(min-width: 1280px)').matches;
+  document.getElementById('dp').classList.add('dp-cp');
+
+  // ── The header: the name (✎ renames it), the code, the facts — once — and the owner, one tap away ──
   document.getElementById('dpTitle').innerHTML = `${esc(x.title || x.propertyCode || 'Untitled listing')} <button type="button" class="dp-rename" onclick="openEditModal('${x.id}');setTimeout(() => { const t = document.getElementById('mm_title'); if (t) { t.focus(); t.select(); } }, 60)" title="Rename, or edit the details the tile shows" aria-label="Rename or edit details">✎</button>`;
-  document.getElementById('dpSub').innerHTML = [
-    x.propertyCode ? `<span class="tk-code">${esc(x.propertyCode)}</span>` : '<span class="tk-code none">not mapped to inventory</span>',
-    x.location ? esc(x.location) : '', x.config ? esc(x.config) : '', x.askingPrice ? esc(x.askingPrice) : ''
-  ].filter(Boolean).join(' · ');
+  const chips = factChips(it.f, 3);
+  const loc = String(it.locality || '').trim();
+  document.getElementById('dpSub').innerHTML = `
+    <span class="cp-facts-line">${realCode(x.propertyCode) ? `<span class="tk-code">${esc(x.propertyCode)}</span>` : '<span class="tk-code muted">No property code</span>'}${loc ? `<span class="cp-loc"><i class="fa-solid fa-location-dot" aria-hidden="true"></i>${esc(loc)}</span>` : ''}${chips ? `<span class="sl-chips">${chips}</span>` : ''}</span>
+    <span class="cp-owner-line"><i class="fa-regular fa-user" aria-hidden="true"></i><b>${esc(it.name || 'Owner not named')}</b>${it.phone
+      ? `<a class="cp-mini cp-call" href="tel:${esc(tel)}"><i class="fa-solid fa-phone" aria-hidden="true"></i>Call</a>${wa ? `<a class="cp-mini" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i>WhatsApp</a>` : ''}`
+      : '<span class="tk-muted">no number</span>'}</span>`;
+  const acts = document.getElementById('dpActs');
+  if (acts) acts.innerHTML = `
+    <button type="button" class="tk-btn" onclick="openEditModal('${x.id}')" title="Name, price, sale or rent, type, size, UDS — what the tile shows">Edit details</button>
+    <button type="button" class="tk-btn cp-more-b" popovertarget="cpMore" onclick="cpMenuAt(this)" aria-label="More: merge or delete" title="More"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+    <div id="cpMore" class="cp-menu" popover aria-label="More">
+      <button type="button" onclick="document.getElementById('cpMore').hidePopover();openMergeModal('${x.id}')">Merge with another card…</button>
+      <button type="button" class="bad" onclick="document.getElementById('cpMore').hidePopover();deleteListing('${x.id}')">Delete listing</button>
+    </div>`;
 
-  const dups = likelyDuplicates(x);
-  document.getElementById('dpBody').innerHTML = `
-    <div class="tk-dp-main">
-    ${dups.length ? `<div class="tk-dupe" role="note">
-      <div><b>Same property as ${dups.map(d => `“${esc(cardName(d.card))}”`).join(' or ')}?</b>
-        <span>${esc(dups[0].why)} · ${esc((stageById(dups[0].card.stageId) || {}).name || '')}</span></div>
-      <button type="button" class="tk-btn primary sm" onclick="openMergeModal('${x.id}')">Merge…</button>
-    </div>` : ''}
-    ${summaryHtml(x, lead, stage)}
-
-    <div class="tk-sec">
-      <div class="tk-sec-hdr">Inventory</div>
-      <div class="tk-kv"><span>Property ID</span>${x.propertyCode ? `<b>${esc(x.propertyCode)}</b>` : '<i>not mapped</i>'}</div>
-      <button class="tk-btn" onclick="openMapProperty('${x.id}')">${x.propertyCode ? 'Change or remove mapping' : 'Map to a property'}</button>
-      ${x.propertyCode ? `<button class="tk-btn" onclick="openEditModal('${x.id}', ${jsq(x.propertyCode)})" title="Fill this card's name, price, sale or rent, type, size and UDS from ${esc(x.propertyCode)} in the Property dashboard — you check them before saving">Use ${esc(x.propertyCode)}'s details</button>` : ''}
-      ${x.propertyCode ? `<a class="tk-btn ghost" href="dashboard.html?property=${encodeURIComponent(x.propertyCode)}" target="_blank" rel="noopener" title="The full record: notes, internal notes, matching buyers">Open property →</a>` : ''}
-    </div>
-
-    ${termsSectionHtml(x)}
-
-    <div class="tk-sec">
-      <div class="tk-sec-hdr">Getting there</div>
-      <div class="tk-kv col"><span>Address</span><div>${x.address ? esc(x.address) : '<i class="tk-miss">No address — a shoot cannot be sent without one</i>'}</div></div>
-      <div class="tk-kv"><span>Who opens it</span>${esc(x.siteContact || x.sellerPhone || '—')}${
-        (x.siteContact || x.sellerPhone) ? ` <a class="tk-btn sm" href="tel:${esc(telOf(x.siteContact || x.sellerPhone))}">Call</a>` : ''}</div>
-      <div class="tk-kv"><span>Occupancy</span>${x.occupancy ? esc(OCCUPANCY[x.occupancy] || x.occupancy) : '—'}</div>
-      ${x.bestTime ? `<div class="tk-kv"><span>Best time</span>${esc(x.bestTime)}</div>` : ''}
-      ${x.accessNotes ? `<div class="tk-kv col"><span>Access notes</span><div>${esc(x.accessNotes)}</div></div>` : ''}
-      <div class="tk-btnrow">
-        ${mapHref(x) ? `<a class="tk-btn primary" href="${esc(mapHref(x))}" target="_blank" rel="noopener">Open in Maps →</a>` : ''}
-        <button class="tk-btn" onclick="openAccessModal('${x.id}')">${x.address ? 'Edit access details' : 'Add the address'}</button>
+  // ── Where it stands: the journey, the stage, the one next step and what is still open ──
+  const age = P.stageAge(x, stages, Date.now());
+  const blocked = blockersFor(x);
+  const key = P.stageKeyOf(stage);
+  const rule = stage && P.stageDef(key) ? P.stageDef(key).rule : '';
+  const ahead = cpStageAhead(x, key, stage);
+  const status = `<section class="cp-now" aria-label="Where it stands">
+      <div class="cp-stagebox">
+        <label for="cpStage">Stage</label>
+        <select id="cpStage" class="tk-sel" onchange="changeStage('${x.id}', this.value)" title="${esc(rule)}">
+          ${stages.map(s => `<option value="${s.id}"${s.id === x.stageId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}
+        </select>
+        <span class="cp-age${age.farOver ? ' bad' : age.over ? ' warn' : ''}">${age.days === 0 ? 'Moved here today' : age.days + (age.days === 1 ? ' day' : ' days') + ' here'}${age.target ? ' · aim ' + age.target + 'd' : ''}</span>
       </div>
-    </div>
+      <ol class="cp-steps">${J.steps.map(s => `<li class="cp-step ${s.state}"><button type="button" onclick="cpGo('${s.sec}')"><span class="cp-dot" aria-hidden="true">${s.state === 'done' ? '<i class="fa-solid fa-check"></i>' : ''}</span><span class="cp-st-t">${esc(s.name)}</span><span class="cp-st-s">${s.pre ? `<span class="cp-st-x">${esc(s.pre)}</span>` : ''}${esc(s.sub)}</span><span class="sr-only"> — ${s.state === 'done' ? 'done' : s.state === 'now' ? 'in progress' : 'not started'}</span></button></li>`).join('')}</ol>
+      ${next ? `<div class="cp-next">
+        <div class="cp-next-t"><span class="cp-k">Next</span><b>${esc(next.title)}</b>${next.why ? `<span>${esc(next.why)}</span>` : ''}</div>
+        ${next.js ? `<button type="button" class="tk-btn primary" onclick="${next.js}">${esc(next.btn || next.title)}</button>` : ''}
+      </div>` : ''}
+      ${ahead ? `<div class="cp-warn" role="note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>${esc(ahead)}</div>` : ''}
+      ${x.dropReason ? `<div class="cp-warn bad">Dropped — ${esc(P.DROP_REASONS[x.dropReason] || x.dropReason)}</div>` : ''}
+      ${x.holdReason ? `<div class="cp-warn">On hold — ${esc(P.HOLD_REASONS[x.holdReason] || x.holdReason)}${x.holdUntil ? ', until ' + esc(fmtDate(x.holdUntil)) : ''}</div>` : ''}
+      ${blocked.length ? `<div class="cp-open"><span class="cp-k">Still open</span>${blocked.slice(0, 3).map(b => `<span class="cp-blk">${esc(b)}</span>`).join('')}${blocked.length > 3
+        ? `<details class="cp-blk-more"><summary>+${blocked.length - 3} more</summary>${blocked.slice(3).map(b => `<span class="cp-blk">${esc(b)}</span>`).join('')}</details>` : ''}</div>` : ''}
+    </section>`;
 
-    <div class="tk-sec">
-      <div class="tk-sec-hdr">Shoot</div>
-      <div class="tk-kv"><span>When</span>${x.shootAt
-        ? `<b>${esc(fmtDateTime(x.shootAt))} <span class="tk-rel">${esc(relDays(x.shootAt))}</span></b>`
-        : `<button type="button" class="tk-link" onclick="openShootModal('${x.id}')">Pick a date →</button>`}</div>
-      <div class="tk-kv tk-pickrow"><span>Assigned to</span>
-        <select class="tk-sel sm" aria-label="Shoot assigned to" data-was="${esc(shownShooter(x.shootAssignee))}" onchange="setShooter('${x.id}', this)">${shooterOptions(x.shootAssignee)}</select></div>
-      ${x.rescheduled ? `<div class="tk-kv"><span>Rescheduled</span>${x.rescheduled} time${x.rescheduled === 1 ? '' : 's'}${x.rescheduleReason ? ' — ' + esc(x.rescheduleReason) : ''}</div>` : ''}
-      <label class="tk-check"><input type="checkbox" ${x.ownerInformed ? 'checked' : ''} onchange="setFlag('${x.id}','ownerInformed',this.checked)"> Owner told we are coming</label>
-      <label class="tk-check"><input type="checkbox" ${x.ownerApproved ? 'checked' : ''} onchange="setFlag('${x.id}','ownerApproved',this.checked)"> Owner approved the photos / brochure</label>
+  // ── Property & owner: the inventory row, the CRM, the agent, the tags ──
+  const agents = agentsOf(it);
+  const property = cpSec('cpOwner', 'Property & owner', realCode(x.propertyCode) ? cpChip('In inventory', 'ok') : cpChip('Not in inventory'), isOpen('cpOwner', J.open.cpOwner), `
+      <dl class="cp-facts">
+        <div class="wide"><dt>Property code</dt><dd>${realCode(x.propertyCode)
+          ? `<b>${esc(x.propertyCode)}</b> <span class="cp-acts-in">
+              <button type="button" class="tk-btn sm" onclick="openMapProperty('${x.id}')">Change or remove mapping</button>
+              <button type="button" class="tk-btn sm" onclick="openEditModal('${x.id}', ${jsq(x.propertyCode)})" title="Fill this card's name, price, sale or rent, type, size and UDS from ${esc(x.propertyCode)} in the Property dashboard — you check them before saving">Use ${esc(x.propertyCode)}'s details</button>
+              <a class="tk-btn sm ghost" href="dashboard.html?property=${encodeURIComponent(x.propertyCode)}" target="_blank" rel="noopener" title="The full record: notes, internal notes, matching buyers">Open property ↗</a></span>`
+          : `<span class="tk-muted">Not mapped yet</span> <span class="cp-acts-in"><button type="button" class="tk-btn sm" onclick="openMapProperty('${x.id}')">Map to a property</button></span>`}</dd></div>
+        <div><dt>Owner in the CRM</dt><dd>${lead
+          ? `${esc(it.channel || 'Linked')} <span class="cp-acts-in"><button type="button" class="tk-btn sm" onclick="openSellerPreview('${x.id}')">Preview</button><a class="tk-btn sm ghost" href="${esc(crmLeadHref(lead.id, x.id))}">Open in CRM →</a></span>`
+          : `<span class="tk-muted">No lead linked</span> <span class="cp-acts-in"><button type="button" class="tk-btn sm" onclick="openLinkLead('${x.id}')">Link a CRM lead</button></span>`}</dd></div>
+        <div><dt>Agent</dt><dd>${agents.length ? esc(agents.map(personName).join(' + ')) : '<span class="tk-muted">Unassigned</span>'}${lead ? '<span class="cp-sub">set on the CRM lead</span>' : ''}</dd></div>
+      </dl>
+      ${it.missing.length ? `<p class="cp-miss"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>Missing: ${esc(it.missing.join(', '))} — <button type="button" class="tk-link" onclick="openEditModal('${x.id}')">add with Edit details</button></p>` : ''}
+      <div class="cp-tags"><span class="cp-lab">Tags</span>${window.tagEditorHtml ? window.tagEditorHtml('l:' + x.id, x.tags) : tagChips(x.tags)}</div>
+      ${isAgentListing(x) ? agentListingBox(x) : ''}`);
+
+  // ── Shoot: when and who, where, and what to capture ──
+  const shot = isShot(x);
+  const sh = x.shootAt && !shot ? (x.shootAt < Date.now() ? cpChip(`Overdue · ${relDays(x.shootAt)}`, 'bad') : cpChip(`Booked · ${fmtDateTime(x.shootAt)}`, 'now'))
+    : shot ? cpChip(`Shot${x.shootDoneAt ? ' · ' + fmtDay(x.shootDoneAt) : ''}`, 'ok') : cpChip('Not booked');
+  const shootSec = cpSec('cpShoot', 'Shoot', sh, isOpen('cpShoot', J.open.cpShoot), `
+      <h3 class="cp-h3">When and who</h3>
+      <dl class="cp-facts">
+        <div><dt>When</dt><dd>${x.shootAt ? `<b>${esc(fmtDateTime(x.shootAt))}</b>${shot ? '' : ` <span class="cp-sub${x.shootAt < Date.now() ? ' bad' : ''}">${esc(relDays(x.shootAt))}</span>`}` : `<span class="tk-muted">Not booked</span>`}</dd></div>
+        <div><dt><label for="cpShooter">Assigned to</label></dt><dd><select id="cpShooter" class="tk-sel sm" aria-label="Shoot assigned to" data-was="${esc(shownShooter(x.shootAssignee))}" onchange="setShooter('${x.id}', this)">${shooterOptions(x.shootAssignee)}</select></dd></div>
+        ${x.rescheduled ? `<div><dt>Rescheduled</dt><dd>${x.rescheduled} time${x.rescheduled === 1 ? '' : 's'}${x.rescheduleReason ? ' — ' + esc(x.rescheduleReason) : ''}</dd></div>` : ''}
+      </dl>
+      <label class="cp-check"><input type="checkbox" ${x.ownerInformed ? 'checked' : ''} onchange="setFlag('${x.id}','ownerInformed',this.checked)"> Owner told we are coming</label>
       <div class="tk-btnrow">
-        ${x.shootDoneAt ? '' : `<button class="tk-btn" onclick="openShootModal('${x.id}')">${x.shootAt ? 'Reschedule' : 'Book the shoot'}</button>`}
-        ${x.shootAt && !x.shootDoneAt ? `<button class="tk-btn primary" onclick="openWrapModal('${x.id}')">Shoot done →</button>` : ''}
+        ${x.shootDoneAt ? '' : `<button type="button" class="tk-btn" onclick="openShootModal('${x.id}')">${x.shootAt ? 'Reschedule' : 'Book the shoot'}</button>`}
+        ${x.shootAt && !x.shootDoneAt ? `<button type="button" class="tk-btn" onclick="openWrapModal('${x.id}')">Shoot done →</button>` : ''}
       </div>
-      ${x.shootNotes ? `<div class="tk-kv col"><span>From the shoot</span><div>${esc(x.shootNotes)}</div></div>` : ''}
-    </div>
 
-    <div class="tk-sec">
-      <div class="tk-sec-hdr">The brief — what to capture</div>
-      <div class="tk-hint" style="margin:-3px 0 9px">Tick what this property needs on the left, and what has come back on the right. The agent sees the left column before they go.</div>
+      <h3 class="cp-h3">Getting there</h3>
+      <dl class="cp-facts">
+        <div class="wide"><dt>Address</dt><dd>${x.address ? esc(x.address) : '<span class="cp-bad">No address — a shoot cannot be sent without one</span>'}</dd></div>
+        <div><dt>Who opens it</dt><dd>${esc(x.siteContact || x.sellerPhone || '—')}${(x.siteContact || x.sellerPhone) ? ` <a class="tk-btn cp-inbtn" href="tel:${esc(telOf(x.siteContact || x.sellerPhone))}"><i class="fa-solid fa-phone" aria-hidden="true"></i> Call</a>` : ''}</dd></div>
+        <div><dt>Occupancy</dt><dd>${x.occupancy ? esc(OCCUPANCY[x.occupancy] || x.occupancy) : '—'}</dd></div>
+        ${x.bestTime ? `<div><dt>Best time</dt><dd>${esc(x.bestTime)}</dd></div>` : ''}
+        ${x.accessNotes ? `<div class="wide"><dt>Access notes</dt><dd>${esc(x.accessNotes)}</dd></div>` : ''}
+      </dl>
+      <div class="tk-btnrow">
+        ${mapHref(x) ? `<a class="tk-btn" href="${esc(mapHref(x))}" target="_blank" rel="noopener"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Open in Maps</a>` : ''}
+        <button type="button" class="tk-btn" onclick="openAccessModal('${x.id}')">${x.address ? 'Edit access details' : 'Add the address'}</button>
+      </div>
+
+      <h3 class="cp-h3">What to capture</h3>
+      <p class="cp-hint">Needed: what the shooter must get. Done: what came back.</p>
       <div class="tk-brief">
         <div class="tk-brief-hd"><span></span><span>Needed</span><span>Done</span></div>
         ${MEDIA_KEYS.map(([k, label, icon]) => {
@@ -2148,52 +2272,70 @@ function openDetail(id, mode) {
           </div>`;
         }).join('')}
       </div>
-    </div>
+      ${x.shootNotes ? `<h3 class="cp-h3">From the shoot</h3><p class="cp-text">${esc(x.shootNotes)}</p>` : ''}
+      <label class="cp-check"><input type="checkbox" ${x.ownerApproved ? 'checked' : ''} onchange="setFlag('${x.id}','ownerApproved',this.checked)"> Owner approved the photos / brochure</label>`);
 
-    ${forSectionHtml(x)}
+  // ── Videos: one row per cut (its edit, review and post), and the outlets it is cut for ──
+  const nPlanned = FOR_KEYS.filter(([k]) => forPlanned(x, k)).length;
+  const videos = cpSec('dpEdit', 'Videos', J.cutsN ? cpChip(`${J.cutsDone} of ${J.cutsN} edits done`, J.cutsDone === J.cutsN ? 'ok' : 'now') : nPlanned ? cpChip(`${nPlanned} outlet${nPlanned === 1 ? '' : 's'} planned`) : cpChip('Not planned'), isOpen('dpEdit', J.open.dpEdit), `
+      ${editRowsHtml(x)}
+      <details class="cp-fold" id="cpForFold"${isOpen('cpForFold', !nPlanned) ? ' open' : ''} ontoggle="cpToggle('cpForFold', this.open)">
+        <summary>Outlets and voice-over <span class="cp-sub">${nPlanned ? esc(FOR_KEYS.filter(([k]) => forPlanned(x, k)).map(([k, l]) => VO_SHORT[k] || l).join(', ')) : 'none ticked yet'}</span></summary>
+        ${forSectionHtml(x, '', true)}
+      </details>`);
 
-    ${editSectionHtml(x)}
+  // ── Brochure: its state, what it is made from, and the Drive photos (only here) ──
+  const brSt = brochureOf(x);
+  const brochure = window.bpPanelHtml ? cpSec('cpMedia', 'Photos & brochure', brSt === 'created' ? cpChip('Brochure created', 'ok') : brSt === 'requested' || brSt === 'building' ? cpChip('Brochure on its way', 'now') : x.photosLink ? cpChip('Photos in · no brochure') : cpChip('No photos yet'), isOpen('cpMedia', J.open.cpMedia), `
+      ${window.bpPanelHtml(x)}
+      ${brSt === 'created' ? `<p class="cp-hint">Drive photos: ${x.photosLink ? `<a href="${esc(x.photosLink)}" target="_blank" rel="noopener">open ↗</a> · ` : ''}<button type="button" class="tk-link" onclick="editLink('${x.id}','photosLink')">${x.photosLink ? 'change the link' : 'add the link'}</button></p>` : ''}`) : '';
 
-    <div class="tk-sec">
-      <div class="tk-sec-hdr">Deliverables</div>
-      ${linkRow('Drive photos', x.photosLink, x.id, 'photosLink')}
-      ${brochureRow(x)}
-      ${broV2Html(x)}
-      <div class="tk-hint">The brochure pipeline fills both in when it finishes this property. Paste the Drive folder yourself as soon as the photos are up — nothing downstream can start until it is there.</div>
-    </div>
-
-    <details class="tk-sec tk-fold" id="dpBuyers" ontoggle="if (this.open) openWaitingBuyers('${x.id}')">
-      <summary class="tk-sec-hdr"><span>Who is already waiting for this</span><span class="tk-fold-act">Show</span></summary>
-      <div class="tk-hint" style="margin:6px 0 9px">Scored against every buyer in the CRM — before the shoot, not after.
-        A property three people are waiting for is worth photographing today.</div>
-      <section id="dpBoardPitch" aria-label="Pitch to matching clients"></section>
-      <div id="dpBuyersList"></div>
+  const dups = likelyDuplicates(x);
+  document.getElementById('dpBody').innerHTML = `
+    <div class="tk-dp-main cp-main">
+    ${dups.length ? `<div class="tk-dupe" role="note">
+      <div><b>Same property as ${dups.map(d => `“${esc(cardName(d.card))}”`).join(' or ')}?</b>
+        <span>${esc(dups[0].why)} · ${esc((stageById(dups[0].card.stageId) || {}).name || '')}</span></div>
+      <button type="button" class="tk-btn primary sm" onclick="openMergeModal('${x.id}')">Merge…</button>
+    </div>` : ''}
+    ${status}
+    ${property}
+    ${termsSectionHtml(x, isOpen('dpTerms', J.open.dpTerms))}
+    ${shootSec}
+    ${videos}
+    ${brochure}
+    <details class="cp-sec" id="dpBuyers" ontoggle="if (this.open) openWaitingBuyers('${x.id}')">
+      <summary class="cp-sh"><span class="cp-h2">Who is already waiting for this</span><span class="cp-chip">Show buyers</span></summary>
+      <div class="cp-body">
+        <p class="cp-hint">Every buyer in the CRM, scored against this property — worth knowing before the shoot.</p>
+        <section id="dpBoardPitch" aria-label="Pitch to matching clients"></section>
+        <div id="dpBuyersList"></div>
+      </div>
     </details>
-
-    <div class="tk-sec tk-danger">
-      <button class="tk-btn" onclick="openEditModal('${x.id}')">Edit details</button>
-      <button class="tk-btn" onclick="openMergeModal('${x.id}')" title="Two cards for one property: keep one, with everything from both">Merge with another card…</button>
-      <button class="tk-btn danger" onclick="deleteListing('${x.id}')">Delete listing</button>
-    </div>
     </div>
 
-    <aside class="tk-dp-side">
-      <div class="tk-sec tk-notes-sec">
-        <div class="tk-sec-hdr">Notes <span class="tk-count" id="dpNoteCount"></span></div>
-        <div class="tk-note-add">
-          <textarea id="dpNoteText" class="tk-area" rows="3" placeholder="What happened, what the owner said, what the next person needs to know…"
-            onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();addNote('${x.id}')}"></textarea>
-          <div class="tk-note-bar"><span class="tk-hint">Ctrl + Enter to add</span><button type="button" class="tk-btn primary sm" onclick="addNote('${x.id}')">Add note</button></div>
+    <aside class="tk-dp-side cp-side" aria-label="Notes and timeline">
+      <details class="cp-notes" id="cpNotes"${isOpen('cpNotes', wide) ? ' open' : ''} ontoggle="cpToggle('cpNotes', this.open)">
+        <summary class="cp-sh"><span class="cp-h2">Notes <span class="tk-count" id="dpNoteCount"></span></span><span class="cp-last" id="dpNoteLast"></span></summary>
+        <div class="cp-body">
+          <div class="tk-note-add">
+            <label for="dpNoteText" class="sr-only">New note</label>
+            <textarea id="dpNoteText" class="tk-area" rows="3" placeholder="What happened, what the owner said, what the next person needs to know…"
+              onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();addNote('${x.id}')}"></textarea>
+            <div class="tk-note-bar"><span class="tk-hint">Ctrl + Enter to add</span><button type="button" class="tk-btn sm" onclick="addNote('${x.id}')">Add note</button></div>
+          </div>
+          <div id="dpNotes" class="tk-notes"><div class="tk-hint">Loading…</div></div>
         </div>
-        <div id="dpNotes" class="tk-notes"><div class="tk-hint">Loading…</div></div>
-      </div>
-      ${window.bpPanelHtml ? window.bpPanelHtml(x) : ''}
-      <div class="tk-sec">
-        <div class="tk-sec-hdr">Timeline</div>
+      </details>
+      <section class="cp-tl" aria-labelledby="cpTlH">
+        <h2 class="cp-h2" id="cpTlH">Timeline</h2>
+        <p class="cp-meta">Came in ${esc(it.intake ? fmtDateTime(it.intake) : '—')}${it.channel ? ' · ' + esc(it.channel) : ''} · updated ${esc(timeAgo(x.updatedAt) || '—')}${personName(x.updatedBy) ? ' by ' + esc(personName(x.updatedBy)) : ''}</p>
         <div id="dpHistory" class="tk-hist"><div class="tk-hint">Loading…</div></div>
-      </div>
-    </aside>`;
+      </section>
+    </aside>
+    ${cpBarHtml(x, next, tel)}`;
 
+  cpDrawnAt = performance.now();
   openDpLayer();   // Back closes the card
   document.getElementById('dp').classList.add('open');
   if (keep) {
@@ -2358,12 +2500,12 @@ function voAskLine(x, k) {
     : `<span class="tk-vo need">🎙 V/O not asked yet</span>${voCutOn(x, k) ? `<button type="button" class="tk-vo-ask" onclick="voAskFor('${x.id}','${k}')">Ask for V/O</button>` : ''}<span class="tk-sub2">${voCutOn(x, k) ? 'once the rough cut is ready' : 'asked by the editor once the edit is under way'}</span>`}</div>`;
 }
 // Shoot for: each outlet this shoot (or a series' edit) is cut for — planned, made, and its voice.
-function forSectionHtml(x, intro) {
-  return `<div class="tk-sec" id="dpFor">
-      <div class="tk-sec-hdr">Shoot for</div>
+function forSectionHtml(x, intro, bare) {
+  return `<div class="tk-sec${bare ? ' cp-flat' : ''}" id="dpFor">
+      ${bare ? '' : '<div class="tk-sec-hdr">Shoot for</div>'}
       <label class="tk-refrow"><span>Reference for posting <em class="tk-sub2">the plan's name for it — the same in Posting</em></span>
         <input type="text" maxlength="80" value="${esc(window.pgRefOf ? window.pgRefOf(x.id) : '')}" placeholder="e.g. Lux49 4Bhk" onchange="pgSetRef('${x.id}', this.value)" aria-label="Reference for posting"></label>
-      <div class="tk-hint" style="margin:-3px 0 9px">${intro || 'Where this shoot is going. For each: planned, made, and its voice over — with V/O, or V/O required separately.'}</div>
+      ${bare ? '' : `<div class="tk-hint" style="margin:-3px 0 9px">${intro || 'Where this shoot is going. For each: planned, made, and its voice over — with V/O, or V/O required separately.'}</div>`}
       ${legacyVoice(x) ? `<div class="tk-hint warn tk-for-legacy">Set before for the whole shoot: <b>voice-over separately</b>${x.voDone ? ' (made)' : ''}. Pick the voice for each one below.</div>` : ''}
       <div class="tk-brief tk-forgrid">
         <div class="tk-brief-hd"><span></span><span>Planned</span><span>Edit</span><span>Voice over</span><span>VO made</span></div>
@@ -2371,7 +2513,7 @@ function forSectionHtml(x, intro) {
           const plan = forPlanned(x, k), done = forMade(x, k), v = forVoice(x, k), vo = forVoMade(x, k);
           const voLeft = plan && v === 'vo' && !vo;
           return `<div class="tk-brief-r${(plan && !done) || voLeft ? ' open' : ''}${plan ? '' : ' np'}">
-            <span><i class="${FOR_ICON[k]} tk-for-i tk-for-${k}" aria-hidden="true"></i> ${esc(label)}</span>
+            <span><i class="${FOR_ICON[k]} tk-for-i tk-for-${k}" aria-hidden="true"></i> ${esc(bare ? VO_SHORT[k] || label : label)}</span>
             <span><input type="checkbox" ${plan ? 'checked' : ''} onchange="setForPlan('${x.id}','${k}',this.checked)" aria-label="${esc(label)} planned"></span>
             <span>${plan ? forEditMark(x, k) : '<span class="tk-muted">—</span>'}</span>
             <span class="tk-for-v">${plan ? `<select class="tk-sel sm" aria-label="${esc(label)} voice" onchange="setForVoice('${x.id}','${k}',this.value)">
@@ -2542,29 +2684,6 @@ function crmLeadHref(leadId, listingId) {
   return u;
 }
 
-// A deliverable is a link someone has to be able to PUT there, not just read.
-// It was read-only, which meant "photos not uploaded" could never be cleared
-// and a card stayed blocked for ever however much work had actually been done.
-function linkRow(label, url, id, field) {
-  return `<div class="tk-kv"><span>${esc(label)}</span>
-    <span class="tk-linkcell">
-      ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">open →</a>` : '<i>not yet</i>'}
-      <button type="button" class="tk-link" onclick="editLink('${id}','${field}')">${url ? 'change' : 'add'}</button>
-    </span></div>`;
-}
-// The brochure is made and delivered by the pipeline (Brochure section below) and lands on the
-// property; a link pasted only on the card made the board say "created" while the property page
-// had none. So this row shows the delivered brochure and does not take a pasted one.
-function brochureRow(x) {
-  const isUrl = u => /^https?:\/\//i.test(String(u || '').trim());
-  const p = realCode(x.propertyCode) ? (inventory || []).find(q => String(q.propertyCode || '').toUpperCase() === String(x.propertyCode).toUpperCase()) : null;
-  const url = isUrl(x.brochureLink) ? x.brochureLink : (p && isUrl(p.brochureLink) ? p.brochureLink : '');
-  return `<div class="tk-kv"><span>Brochure PDF</span>
-    <span class="tk-linkcell">
-      ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">open →</a>` : '<i>not yet</i>'}
-      <button type="button" class="tk-link" onclick="document.getElementById('bpSec')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">${url ? 'redo' : 'generate'} ↓</button>
-    </span></div>`;
-}
 function editLink(id, field) {
   const x = listings.find(l => l.id === id);
   if (!x) return;
@@ -2644,6 +2763,9 @@ function paintHistory(id) {
   const hEl = document.getElementById('dpHistory');
   const cEl = document.getElementById('dpNoteCount');
   if (cEl) cEl.textContent = notes.length ? String(notes.length) : '';
+  // The closed Notes line (a phone): the latest note, so it reads without opening.
+  const lEl = document.getElementById('dpNoteLast');
+  if (lEl) { const n0 = notes.slice().sort((a, b) => (b.at || 0) - (a.at || 0))[0]; lEl.textContent = n0 ? `${personName(n0.by) || 'Team'}: ${n0.text}` : 'No notes yet'; }
   if (nEl) {
     // A remark from before notes existed, not yet moved into the log, is still shown.
     const legacy = x && x.remarks ? `<div class="tk-nt legacy"><div class="tk-nt-t">${esc(x.remarks)}</div><div class="tk-nt-m">Remarks (from before notes)</div></div>` : '';
@@ -2656,9 +2778,11 @@ function paintHistory(id) {
       : '<div class="tk-hint">No notes yet. Write what happened so the next person does not have to ask.</div>';
   }
   if (hEl) {
+    const item = h => `<div class="tk-hist-i"><div class="tk-hist-t">${h.text}</div><div class="tk-hist-m">${esc(timeAgo(h.at))} · ${esc(String(h.by || '').split('@')[0])}</div></div>`;
+    // The latest five; the rest folded under them.
     hEl.innerHTML = events.length
-      ? events.map(h => `<div class="tk-hist-i"><div class="tk-hist-t">${h.text}</div><div class="tk-hist-m">${esc(timeAgo(h.at))} · ${esc(String(h.by || '').split('@')[0])}</div></div>`).join('')
-      : '<div class="tk-hint">Nothing yet.</div>';
+      ? events.slice(0, 5).map(item).join('') + (events.length > 5 ? `<details class="cp-fold tk-hist-more"><summary>${events.length - 5} earlier</summary>${events.slice(5).map(item).join('')}</details>` : '')
+      : '<div class="tk-hint">No changes recorded yet.</div>';
   }
 }
 function latestNoteOf(list) {
@@ -2846,7 +2970,7 @@ function ltypeChip(x) {
 // Whether the documents checklist is expanded on the open card (closed whenever a card is opened).
 let dpDocsOpen = false;
 window.__setDpDocs = v => { dpDocsOpen = !!v; };
-function termsSectionHtml(x) {
+function termsSectionHtml(x, open) {
   const t = CFG.listingTypeOf(x), items = config.docItems, pr = CFG.docProgress(x, config);
   const seg = CFG.LISTING_TYPES.filter(([k]) => k).map(([k, l]) =>
     `<button type="button" class="tk-seg-b${t === k ? ' on' : ''}" aria-pressed="${t === k}" onclick="setListingType('${x.id}','${t === k ? '' : k}')">${esc(l)}</button>`).join('');
@@ -2867,8 +2991,9 @@ function termsSectionHtml(x) {
     ? `<div class="tk-kv tk-pickrow"><span>Agreement</span><div class="tk-seg" role="group" aria-label="Agreement">${agSeg}</div></div>
       <div class="tk-kv"><span></span><div>${agLink ? `<a href="${esc(agLink)}" target="_blank" rel="noopener">Open the agreement ↗</a> · ` : ''}<button type="button" class="tk-link" onclick="setAgreementLink('${x.id}')">${agLink ? 'Change link' : 'Add the agreement link'}</button></div></div>`
     : '';
-  return `<div class="tk-sec" id="dpTerms">
-      <div class="tk-sec-hdr">Approval, terms &amp; documents${items.length ? ` <span class="tk-count" title="In hand or not needed">${pr.done} of ${pr.total}</span>` : ''}</div>
+  const chip = approvalOf(x) ? (items.length ? cpChip(`Approved · ${pr.done} of ${pr.total} papers`, pr.done >= pr.total ? 'ok' : 'now') : cpChip('Approved', 'ok'))
+    : cpChip(`Not approved${items.length ? ` · ${pr.done} of ${pr.total} papers` : ''}`);
+  return cpSec('dpTerms', 'Approval & papers', chip, open, `
       ${approvalRow}
       <div class="tk-kv tk-pickrow"><span>Listing type</span><div class="tk-seg" role="group" aria-label="Listing type">${seg}</div></div>
       ${agreementRow}
@@ -2882,8 +3007,7 @@ function termsSectionHtml(x) {
           <div class="tk-docs">${docs}</div>
         </details>`;
       })() : ''}
-      <div class="tk-hint">Nothing here holds the card back: what is still open shows on the card until it is done${agreementNeeded(x) ? ', and booking a shoot asks first while the agreement is not checked' : ''}. The document list is set in Settings → Configurations.</div>
-    </div>`;
+      <p class="cp-hint">Nothing here stops the work${agreementNeeded(x) ? ' — booking a shoot asks first while the agreement is not checked' : ''}.</p>`);
 }
 // ── The owner's go-ahead and the agreement (Exclusive / Collab), recorded on the card ──
 // Who recorded it and when is kept: the board does not decide who may approve — it shows who did.
@@ -4152,7 +4276,9 @@ function postBtns(x, k, c) {
   const SH = { igStory: 'Story', igReel: 'Insta', fbReel: 'FB', yt: 'YouTube' };
   return chs.map(ch => `<button type="button" class="tk-btn sm ghost" onclick="pgPlanPost('${x.id}','${ch}')" title="Schedule this post in Posting">${chs.length > 1 ? 'Post ' + SH[ch] : (c.postAt ? 'Move post' : 'Plan post')}</button>`).join('');
 }
-function editSectionHtml(x) {
+// The rows alone (each cut: its edit, review and post), the Plan edits button and the FB switch —
+// in the card page's Videos section, and inside editSectionHtml's box elsewhere.
+function editRowsHtml(x) {
   const now = Date.now(), ks = cutsOfCard(x), shot = edCtx(x).shot;
   const btn = (label, js, cls) => `<button type="button" class="tk-btn sm${cls ? ' ' + cls : ''}" onclick="${js}">${label}</button>`;
   const rows = ks.map(k => {
@@ -4169,18 +4295,22 @@ function editSectionHtml(x) {
         ${btn(e.status && e.status !== 'done' ? 'Plan…' : 'Plan', `openEditPlan('${x.id}','${k}')`, e.status ? 'ghost' : '')}
         ${(e.status === 'planned' || e.status === 'done') && shot ? btn(e.status === 'done' ? 'Edit again' : 'Start editing', `edStep('${x.id}','start',null,'${k}')`, e.status === 'planned' ? 'primary' : '') : ''}
         ${e.status === 'active' ? btn('Edit done', `edStep('${x.id}','done',null,'${k}')`, 'primary') : ''}
-        ${vrCan(x, k) ? (rv => rv.state === 'approved' ? '' : btn(rv.state === 'waiting' ? (vrMe() ? 'Review' : 'See review') : rv.round ? 'Send again' : 'Send for review', `openReview('${x.id}','${k}')`, 'tk-rv-btn'))(vrOf(x, k)) : ''}
+        ${vrCan(x, k) ? (rv => rv.state === 'approved' ? '' : btn(rv.state === 'waiting' ? (vrMe() ? 'Review' : 'See review') : EF.cutEdit(x, k).status === 'active' ? vrSendLabel(rv) : rv.round ? 'Send again' : 'Send for approval', `openReview('${x.id}','${k}')`, 'tk-rv-btn'))(vrOf(x, k)) : ''}
         ${postBtns(x, k, c)}
         ${e.status ? btn('Clear', `edStep('${x.id}','reset',null,'${k}')`, 'ghost tk-cut-clear') : ''}
       </div>
     </div>`;
   }).join('');
+  return `${shot ? '' : '<p class="cp-hint">Not shot yet — edits can be planned now and started once the shoot is done.</p>'}
+    ${rows || '<div class="tk-hint">No outlet planned yet — tick what this is cut for, or plan an edit.</div>'}
+    <div class="tk-btnrow">${btn('Plan edits…', `openEditPlan('${x.id}')`)}</div>
+    <label class="tk-check" style="margin-top:8px"><input type="checkbox" ${EF.fbOwnCut(x) ? 'checked' : ''} onchange="setFbOwnCut('${x.id}', this.checked)"> FB Reel has its own cut <span class="tk-sub2">(otherwise it uses the Reel's video)</span></label>`;
+}
+function editSectionHtml(x) {
   return `<div class="tk-sec" id="dpEdit">
     <div class="tk-sec-hdr">Edit — per outlet</div>
-    <div class="tk-hint" style="margin:-3px 0 9px">Each outlet is its own cut, in three steps: <b>Plan</b> (who, which day) → <b>Start editing</b> → <b>Edit done</b>.${shot ? '' : ' <b>Not shot yet</b> — edits can be planned now, and started once the shoot is done.'}</div>
-    ${rows || '<div class="tk-hint">No outlet planned yet — tick what this is cut for in Shoot for, or plan an edit.</div>'}
-    <div class="tk-btnrow">${btn('Plan edits…', `openEditPlan('${x.id}')`)}</div>
-    <label class="tk-check" style="margin-top:8px"><input type="checkbox" ${EF.fbOwnCut(x) ? 'checked' : ''} onchange="setFbOwnCut('${x.id}', this.checked)"> FB Reel has its own cut <span class="tk-sub2">(otherwise it is the Insta Reel's video)</span></label>
+    <div class="tk-hint" style="margin:-3px 0 9px">Each outlet is its own cut, in three steps: <b>Plan</b> (who, which day) → <b>Start editing</b> → <b>Edit done</b>.</div>
+    ${editRowsHtml(x)}
   </div>`;
 }
 function setFbOwnCut(id, on) {
@@ -4233,7 +4363,9 @@ window.edStep = edStep;
 const vrOn = () => config.approvers.length > 0;
 const vrMe = () => VR.isApprover(config.approvers, meName(), currentUserEmail);
 const vrOf = (x, k) => VR.reviewState(x, k, EF.cutEdit(x, k));
-const vrWho = () => { const n = config.approvers.map(a => a.name); return n.length <= 2 ? n.join(' or ') : n.slice(0, -1).join(', ') + ' or ' + n[n.length - 1]; };
+const vrWho = (j = 'or') => { const n = config.approvers.map(a => a.name); return n.length <= 2 ? n.join(` ${j} `) : n.slice(0, -1).join(', ') + ` ${j} ` + n[n.length - 1]; };
+// The editor's one button for a cut being edited, while approvals are on: "Edit done" sends it for approval.
+const vrSendLabel = rv => (rv.state === 'changes' ? 'Send the new version' : rv.state === 'stale' || !rv.round ? 'Edit done' : 'Send again');
 // A review is about a cut being edited or edited — not one only planned.
 const vrCan = (x, k) => vrOn() && !!k && ['active', 'done'].includes(EF.cutEdit(x, k).status);
 // A finished video never sent for review, worth flagging: finished since approvals were switched on, not posted.
@@ -4255,7 +4387,8 @@ function openReview(id, k) {
   // Approved (and not edited since): its rounds to read. A new draft goes in once it is edited again.
   const rv = vrOf(x, k), mode = rv.state === 'waiting' ? (vrMe() ? 'decide' : 'view') : rv.state === 'approved' ? 'done' : 'send';
   rvFor = { id, k, mode };
-  document.getElementById('rvTitle').textContent = `${mode === 'send' ? (rv.round ? 'Send again for review' : 'Send for review') : mode === 'decide' ? 'Review the draft' : mode === 'done' ? 'Approved' : 'In review'} — ${EF.cutLabel(x, k)}, ${cardName(x)}`;
+  const editing = EF.cutEdit(x, k).status === 'active';
+  document.getElementById('rvTitle').textContent = `${mode === 'send' ? (rv.state === 'changes' ? 'Send the new version' : editing ? 'Edit done' : 'Send for approval') : mode === 'decide' ? 'Review the draft' : mode === 'done' ? 'Approved' : 'In review'} — ${EF.cutLabel(x, k)}, ${cardName(x)}`;
   const earlier = (list, from) => (list.length ? `<div class="rv-hist"><div class="rv-hk">${mode === 'done' ? 'Rounds' : 'Earlier rounds'}</div><ul class="rv-list">${rvRoundsHtml(list, from)}</ul></div>` : '');
   let body, foot;
   if (mode === 'done') {
@@ -4264,14 +4397,20 @@ function openReview(id, k) {
   } else if (mode === 'send') {
     const ask = rv.state === 'changes' ? `<div class="rv-ask"><div class="rv-ak"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i>Changes asked by <b>${esc(rv.last.decidedBy || '—')}</b></div><div class="rv-reply">${esc(rv.last.reply)}</div></div>`
       : rv.state === 'stale' ? `<div class="rv-ask"><div class="rv-ak">Approved earlier, and edited again since — send the new draft.</div></div>` : '';
-    body = `${ask}
-      <label for="rvLink">Draft link <span class="tk-opt">the video, in Google Drive</span></label>
+    // Three steps, said once where the editor is (owner: "not clear about using it").
+    const steps = `<ol class="rv-steps" aria-label="How approval works">
+        <li class="on"><b>1</b>Paste the video's Drive link</li>
+        <li><b>2</b>${esc(vrWho())} approves it or asks for changes</li>
+        <li><b>3</b>Approved: the edit is done — schedule it in Posting</li></ol>`;
+    body = `${steps}${ask}
+      <label for="rvLink">Video link <span class="tk-opt">Google Drive</span></label>
       <input id="rvLink" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/…">
-      <p class="tk-hint">Share it so the approvers can open it (Share → anyone with the link). It goes to ${esc(vrWho())}.</p>
+      <p class="tk-hint">In Drive: Share → anyone with the link, so they can open it. ${esc(vrWho('and'))} get an e-mail.</p>
       <label for="rvNote">What to look at <span class="tk-opt">optional</span></label>
       <textarea id="rvNote" rows="2" maxlength="500" placeholder="New intro, music changed, V/O added…"></textarea>
       ${earlier(rv.rounds, 0)}`;
-    foot = `<button type="button" class="tk-btn ghost" onclick="closeReview()">Cancel</button><button type="button" class="tk-btn primary" onclick="rvSend()"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send for review</button>`;
+    // An approver finishing it themselves need not wait for their own approval.
+    foot = `<button type="button" class="tk-btn ghost" onclick="closeReview()">Cancel</button>${vrMe() ? `<button type="button" class="tk-btn" onclick="rvSendApprove()"><i class="fa-solid fa-check" aria-hidden="true"></i> Approve it myself</button>` : ''}<button type="button" class="tk-btn primary" onclick="rvSend()"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send for approval</button>`;
   } else {
     const l = rv.last;
     body = `<div class="rv-now">
@@ -4308,9 +4447,47 @@ function rvSend() {
   const r = VR.sendPatch(x, k, document.getElementById('rvLink').value, document.getElementById('rvNote').value, Date.now(), meName());
   if (!r.ok) return rvErr(r.error);
   if (boardMode === 'editor') edFollow = { id, k };
-  mutate(id, l => { Object.assign(l, r.patch); }, `${EF.cutLabel(x, k)}: sent for review (round ${r.round})`);
+  mutate(id, l => { Object.assign(l, r.patch); }, `${EF.cutLabel(x, k)}: sent for approval (round ${r.round})`);
   closeReview(); rvRefresh(id);
-  toast(`${EF.cutLabel(x, k)} sent for review — it is in My Tasks for ${vrWho()}`);
+  toast(`${EF.cutLabel(x, k)} sent to ${vrWho('and')} for approval`);
+  rvNotify(id, k).then(j => {
+    if (j && j.emailed && j.emailed.length) toast(`${EF.cutLabel(x, k)}: e-mailed to ${vrWho('and')} — it is at the top of their My Day`);
+    else if (!j || j.mailError) toast(`Saved — but the e-mail to ${vrWho('and')} did not go. It is still in their My Day and My Tasks.`);
+  });
+}
+// After a draft is sent or decided, once the card is saved: the server e-mails the approvers (a new
+// draft) and keeps the list My Day shows at the top of their day (api/_video-review.js). Never blocks.
+async function rvNotify(id, k) {
+  try {
+    await (saving.get(id) || Promise.resolve());
+    const token = window.trackAuth && window.trackAuth.getIdToken && await window.trackAuth.getIdToken();
+    if (!token) return { ok: true, emailed: [] };
+    const r = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ action: 'video-review-notify', listingId: id, cut: k }) });
+    const j = await r.json().catch(() => null);
+    return r.ok && j && j.ok !== false ? j : null;
+  } catch (e) { console.error('video review notify:', e); return null; }
+}
+// An approver finishing a video themselves: the round is kept (its link, who, when) and approved at once.
+function rvSendApprove() {
+  if (!rvFor) return;
+  const { id, k } = rvFor, x = listings.find(l => l.id === id); if (!x) return closeReview();
+  if (!vrMe()) return rvErr(`Only ${vrWho()} can approve`);
+  const at = Date.now(), by = meName();
+  const r = VR.sendPatch(x, k, document.getElementById('rvLink').value, document.getElementById('rvNote').value, at, by);
+  if (!r.ok) return rvErr(r.error);
+  const dec = VR.decidePatch({ ...x, ...r.patch }, k, 'approved', '', at, by);
+  if (!dec.ok) return rvErr(dec.error);
+  const d = EF.cutEdit(x, k).status === 'active' ? EF.setCut(x, k, 'done', {}, at, by) : null;
+  if (boardMode === 'editor') edFollow = { id, k };
+  mutate(id, l => {
+    Object.assign(l, r.patch, dec.patch);
+    if (d && d.ok) { Object.assign(l, d.patch); foldInsta(l); }
+    if (dec.link) l.finalLinks = { ...(l.finalLinks || {}), [k]: { url: dec.link, at, by: currentUserEmail || by } };
+  }, `${EF.cutLabel(x, k)}: video approved by <b>${esc(by)}</b>${d && d.ok ? ' — edit done' : ''}`);
+  closeReview(); rvRefresh(id);
+  toast(`${EF.cutLabel(x, k)} approved${d && d.ok ? ' — edit done' : ''}`);
+  rvNotify(id, k);
 }
 function rvDecide(decision) {
   if (!rvFor) return;
@@ -4329,8 +4506,9 @@ function rvDecide(decision) {
   }, decision === 'approved' ? `${EF.cutLabel(x, k)}: video approved by <b>${esc(by)}</b>${d && d.ok ? ' — edit done' : ''}` : `${EF.cutLabel(x, k)}: changes asked by <b>${esc(by)}</b> — ${esc(reply.trim().slice(0, 300))}`);
   closeReview(); rvRefresh(id);
   toast(decision === 'approved' ? `${EF.cutLabel(x, k)} approved${reply.trim() ? ', with your comments' : ''}${d && d.ok ? ' — edit done' : ''}` : `Changes sent back${EF.cutEdit(x, k).by ? ' to ' + EF.cutEdit(x, k).by : ''}`);
+  rvNotify(id, k);
 }
-Object.assign(window, { openReview, closeReview, rvSend, rvDecide });
+Object.assign(window, { openReview, closeReview, rvSend, rvDecide, rvSendApprove });
 // The review on an Editor card or the card page: a line saying where it stands (a button: the rounds).
 function rvLineHtml(x, k, cls) {
   if (!vrCan(x, k)) return '';
@@ -4599,6 +4777,7 @@ function edDueChip(pr, c) {
   const short = edShortWhen(pr.at, pr.what === 'shoot' || (pr.what === 'post' && c.postTimed));
   const cls = pr.late ? ' bad' : pr.today ? ' hot' : pr.soon ? ' warn' : '';
   const ico = pr.late ? edIco('triangle-exclamation') : pr.today ? edIco('clock') : '';
+  if (pr.passed) return `<span class="ed-due bad" title="Scheduled for ${esc(full.replace(/^Post /, ''))} and not marked live — check it in Posting">${ico}Not posted · ${esc(short)}</span>`;
   return `<span class="ed-due${cls}" title="Next deadline: ${esc(full)}${pr.late ? ' — late' : pr.today ? ' — today' : ''}">${ico}${esc(WHAT_SHORT[pr.what])} ${esc(short)}${pr.late ? '<span class="ed-sr"> — late</span>' : ''}</span>`;
 }
 // A card's buttons: the ONE next step for its column, and everything else (plan, open in Posting,
@@ -4632,14 +4811,18 @@ function edCardActions(it) {
   if (k && (col === 'active' || col === 'done' || col === 'scheduled') && vrCan(x, k)) {
     const rv = vrOf(x, k), me = vrMe();
     const review = { label: 'Review', icon: 'eye', js: `openReview('${id}','${k}')` };
-    const send = { label: rv.round ? 'Send again' : 'Send for review', icon: 'paper-plane', js: `openReview('${id}','${k}')` };
-    const asMore = (p, run) => ({ label: p.label === 'Send again' ? 'Send again for review' : p.label, icon: p.icon, run });
-    const editDone = { label: 'Edit done', icon: 'check', run: () => edStep(id, 'done', null, k) };
+    // Being edited: "Edit done" is the editor's one button — it asks for the video's link and sends it
+    // for approval. Finishing without approval stays possible, under "⋯".
+    const send = col === 'active'
+      ? { label: vrSendLabel(rv), icon: rv.state === 'changes' ? 'paper-plane' : 'check', js: `openReview('${id}','${k}')` }
+      : { label: rv.round ? 'Send again' : 'Send for approval', icon: 'paper-plane', js: `openReview('${id}','${k}')` };
+    const asMore = (p, run) => ({ label: p.label === 'Send again' ? 'Send again for approval' : p.label, icon: p.icon, run });
+    const editDone = { label: 'Mark done without approval', icon: 'check', run: () => edStep(id, 'done', null, k) };
     const toPosting = { label: col === 'done' ? 'Schedule in Posting' : 'Open in Posting', icon: col === 'done' ? 'calendar-check' : 'arrow-up-right-from-square', run: () => edPosting(id) };
     if (col === 'active') {
       if (rv.state === 'waiting') {
         if (me) { primary = review; more = [editDone, ...more]; }
-        else { primary = null; note = `<span class="ed-note">${edIco('hourglass-half')}Waiting for approval</span>`; more = [editDone, { label: 'See the review', icon: 'eye', run: () => openReview(id, k) }, ...more]; }
+        else { primary = null; note = `<span class="ed-note">${edIco('hourglass-half')}Waiting for ${esc(vrWho())}</span>`; more = [editDone, { label: 'See the review', icon: 'eye', run: () => openReview(id, k) }, ...more]; }
       } else if (rv.state !== 'approved') { primary = send; more = [editDone, ...more]; }
     } else if (rv.state === 'waiting') {
       if (me) { primary = review; more = [toPosting, ...more]; }

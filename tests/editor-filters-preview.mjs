@@ -193,7 +193,7 @@ await page.waitForTimeout(200);
 ok('…a redraw of the open card keeps the editor\'s view', await page.evaluate(() => document.getElementById('dp').classList.contains('dp-ed')));
 await page.click('#dpBody button:has-text("Full record")');
 await page.waitForTimeout(300);
-ok('…"Full record" opens everything', await page.evaluate(() => !document.getElementById('dp').classList.contains('dp-ed') && document.querySelectorAll('#dpBody .tk-sec-hdr').length > 6));
+ok('…"Full record" opens everything', await page.evaluate(() => !document.getElementById('dp').classList.contains('dp-ed') && document.querySelectorAll('#dpBody .cp-sec').length >= 5));
 await page.evaluate(() => { closeDetail(); setBoardMode('board'); openDetail('l3'); });
 await page.waitForTimeout(300);
 ok('From the board a card opens in full, as before', await page.evaluate(() => !document.getElementById('dp').classList.contains('dp-ed')));

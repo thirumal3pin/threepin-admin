@@ -178,7 +178,7 @@ function watchAll() {
 // Admins: the listings waiting for a decision (an agent sent them for approval). Agents: their own
 // listings that need them. Asked when the page opens and again on coming back to it (at most once a
 // minute — a few reads each).
-function loadQueue() { S.queueAt = Date.now(); api('listing-queue').then(j => { S.queue = j.listings || []; render(); }).catch(() => { S.queue = S.queue || []; }); }
+function loadQueue() { S.queueAt = Date.now(); api('listing-queue').then(j => { S.queue = j.listings || []; S.videos = j.videos || []; render(); }).catch(() => { S.queue = S.queue || []; S.videos = S.videos || []; }); }
 function loadMine() { S.mineAt = Date.now(); api('listings').then(j => { S.listings = j.listings || []; S.stages = j.stages || []; render(); }).catch(() => { S.listings = S.listings || []; }); }
 // My Meta ad leads that are due or not yet contacted (api/_meta-leads.js my-day: the sheets are read
 // at most every 10 minutes for the whole office; this costs one database read). No access to Meta
@@ -495,8 +495,10 @@ function render() {
   // Approvals: requests, plus (an admin's own day) listings and properties agents sent.
   const listingQ = isAdmin && own && S.queue ? S.queue : [];
   const propsAdded = isAdmin && own ? S.subsAll : [];
-  const approveN = toDecide.length + listingQ.length + propsAdded.length;
-  const oldestAsk = [...toDecide.map(r => r.createdAt), ...listingQ.map(x => x.sentAt), ...propsAdded.map(x => x.createdAt)].filter(Boolean).sort((a, b) => a - b)[0];
+  // Video drafts waiting for my approval (Shoot & Media — owner, 15 Dec 2026: top of the day).
+  const videosQ = isAdmin && own && S.videos ? S.videos : [];
+  const approveN = toDecide.length + listingQ.length + propsAdded.length + videosQ.length;
+  const oldestAsk = [...toDecide.map(r => r.createdAt), ...listingQ.map(x => x.sentAt), ...propsAdded.map(x => x.createdAt), ...videosQ.map(v => v.at)].filter(Boolean).sort((a, b) => a - b)[0];
   const ending = asksAndApproves ? S.grants.filter(g => g.active && g.expiresAt && g.expiresAt > now && g.expiresAt < now + 2 * DAY).sort((a, b) => a.expiresAt - b.expiresAt) : [];
   const myListings = isAgent && own && S.listings ? S.listings.filter(x => !x.virtual && (x.stageKey === 'for_approval' || x.stageKey === 'approved' || (x.approval && x.approval.decision === 'returned' && x.stageKey === 'details'))) : [];
   const subs = S.subs.filter(s => s.status === 'pending' || (s.decidedAt || 0) >= now - 3 * DAY);
@@ -592,6 +594,8 @@ function render() {
   B.push(['s-visits', ['visits'], section('Site visits today', visits.length,
     !leadsLoaded ? loading() : visits.length ? visits.map(v => `<div class="item"${v.lead ? ` data-lead="${esc(v.lead.id)}" data-lead-name="${esc(v.lead.name || '')}"` : ''}><div class="ic ${v.ic}"><i class="fa-solid fa-location-dot"></i></div>${v.html}</div>`).join('') : empty('fa-regular fa-calendar', 'No site visits today.'))]);
   if (soon.length || view === 'soon') B.push(['s-soon', ['soon', 'more'], section('Coming up (next 30 days)', soon.length, soon.length ? soon.map(v => `<div class="item"><div class="ic ${v.ic}"><i class="fa-regular fa-calendar"></i></div>${v.html}</div>`).join('') : empty('fa-regular fa-calendar', 'Nothing booked in the next 30 days.'))]);
+  // Videos to approve: first on the page, above everything (owner, 15 Dec 2026).
+  if (videosQ.length) B.unshift(['s-videos', ['approve', 'videos'], section('Videos to approve', videosQ.length, videosQ.map(videoItem).join(''), { hot: true, more: '<a class="more" href="propertytrack.html">Shoot &amp; Media board</a>' })]);
   // Approvals: properties agents added and listings sent (an admin's own day), then requests.
   [...sel].forEach(id => { if (!toDecide.some(r => r.id === id)) sel.delete(id); });
   if (toDecide.length < 2 && !sel.size) selMode = false;
@@ -670,12 +674,23 @@ function render() {
   // The badge is the Approvals tile's number (on every page), never the whole day.
   // (Requests + properties agents sent, as access.js counts it on every page; the listing queue is
   // counted on the tile here only — it comes from the server, not a live read.)
-  if (window.AppNav && window.AppNav.setBadge && subject === me.email) window.AppNav.setBadge('myday', toDecide.length + propsAdded.length);
+  if (window.AppNav && window.AppNav.setBadge && subject === me.email) window.AppNav.setBadge('myday', toDecide.length + propsAdded.length + videosQ.length);
   renderHistory(reqs);
   openWanted(reqs);
   fillYourLeads(reqs);
 }
 
+// A video draft waiting for my approval: watch it, then approve or ask for changes on the board.
+function videoItem(v) {
+  return `<div class="item"><div class="ic brand"><i class="fa-solid fa-film" aria-hidden="true"></i></div>
+    <div class="bd"><b>Approve the video — ${esc(v.what || 'Video')}</b><small>${esc([v.code, v.title].filter(Boolean).join(' · '))} · sent by ${esc(v.by || 'the editor')} ${esc(ago(v.at))}${v.round > 1 ? ' · round ' + esc(String(v.round)) : ''}</small>
+      ${v.note ? `<div class="q">“${esc(v.note)}”</div>` : ''}
+      <div class="acts">
+        <a class="btn sm" href="${esc(v.link)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play" aria-hidden="true"></i> Watch the draft ↗</a>
+        <a class="btn sm primary" href="${esc(v.reviewUrl)}">Approve or ask for changes</a>
+      </div>
+    </div></div>`;
+}
 function listingQueueItem(x) {
   return `<div class="item"><div class="ic brand"><i class="fa-regular fa-building" aria-hidden="true"></i></div>
     <div class="bd"><b>${esc(x.title || 'Untitled listing')}</b><small>${esc([x.location, x.config, x.askingPrice].filter(Boolean).join(' · '))} · sent by ${esc(x.agentName || nameOf(people, x.agentEmail) || 'the office')} ${esc(ago(x.sentAt))}</small>

@@ -76,16 +76,21 @@ window.bpPanelHtml = x0 => {
          <div id="bpVerdict" class="bp-verdict">${verdictHtml(x.id, code)}</div>`}
 
     <label class="bp-l" for="bpTitle">Title <span class="tk-opt">sent as “code - title”</span></label>
-    <input id="bpTitle" class="tk-in bp-in" type="text" value="${esc(x.title === 'New listing' ? '' : x.title)}" placeholder="Premium 4BHK Apartments in Thiruvanmiyur" onchange="bpSave(${id}, 'title', this.value)">
+    ${x.title && x.title !== 'New listing' ? `<div class="bp-sent"><span>Sent as <b>${esc(B.brochureTitle(x))}</b></span>
+      <button type="button" class="tk-link bp-title-edit" onclick="this.parentNode.hidden = true; const i = document.getElementById('bpTitle'); i.hidden = false; i.focus()">Change the title</button></div>` : ''}
+    <input id="bpTitle" class="tk-in bp-in" type="text"${x.title && x.title !== 'New listing' ? ' hidden' : ''} value="${esc(x.title === 'New listing' ? '' : x.title)}" placeholder="Premium 4BHK Apartments in Thiruvanmiyur" onchange="bpSave(${id}, 'title', this.value)">
 
     <label class="bp-l" for="bpPhotos">Photos link <span class="tk-opt">Google Drive folder</span></label>
     <input id="bpPhotos" class="tk-in bp-in" type="url" value="${esc(x.photosLink)}" placeholder="https://drive.google.com/drive/folders/…" onchange="bpSave(${id}, 'photosLink', this.value)">
 
+    <details class="cp-fold bp-text"${x.description ? '' : ' open'}>
+    <summary>Brochure text <span class="cp-sub">${x.description ? 'description' + (x.internalNotes ? ' and internal notes' : '') + ' filled' : 'the description is still to write'}</span></summary>
     <label class="bp-l" for="bpDesc">Description</label>
     <textarea id="bpDesc" class="tk-area bp-in" rows="7" placeholder="Title, specs, highlights, price, nearby landmarks — what goes in the brochure" onchange="bpSave(${id}, 'description', this.value)">${esc(x.description)}</textarea>
 
     <label class="bp-l" for="bpInternal">Internal notes <span class="tk-opt">team only — owner number, keys, anything not for buyers</span></label>
     <textarea id="bpInternal" class="tk-area bp-in" rows="3" onchange="bpSave(${id}, 'internalNotes', this.value)">${esc(x.internalNotes)}</textarea>
+    </details>
 
     <div id="bpCheck">${checkHtml(x)}</div>
   </div>`;
@@ -191,7 +196,7 @@ function checkHtml(x) {
   // display:contents keeps the list a direct part of .bp-go's column layout.
   return `<div class="bp-go">
     <div class="bp-go-info" style="display:contents">${v.info}</div>
-    <button type="button" class="tk-btn primary bp-gen" ${v.disabled ? 'disabled' : ''} onclick="bpGenerate(${jsq(x.id)})">${esc(v.label)}</button>
+    <button type="button" id="bpGenBtn" class="tk-btn primary bp-gen" ${v.disabled ? 'disabled' : ''} onclick="bpGenerate(${jsq(x.id)})">${esc(v.label)}</button>
   </div>`;
 }
 // Repaints the checklist in place. The button element itself is kept: leaving a field by

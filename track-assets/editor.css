@@ -287,3 +287,11 @@ dialog.rv-dlg::backdrop { background: rgb(0 0 0 / .45); overflow: hidden; oversc
 
 .rv-self { display: flex; gap: 6px; align-items: baseline; color: var(--ink2); margin: 0 0 4px; }
 .ed-rv.ok .ed-rv-q { color: var(--ink2); font-weight: 400; }
+
+/* Video approval — the three steps, at the top of "Edit done — send for approval" (owner: "not clear
+   about using it"). Step 1 is where the editor is; 2 and 3 are what happens next. */
+.rv-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.rv-steps li { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.35; color: var(--ink2); }
+.rv-steps li b { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; background: var(--bg2); color: var(--ink2); }
+.rv-steps li.on { color: var(--ink); font-weight: 600; }
+.rv-steps li.on b { background: var(--brand); color: #fff; }

@@ -43,6 +43,7 @@ import { randomBytes } from 'node:crypto';
 import * as AA from '../shared-assets/agent-access.js';
 import { effectiveConfig } from '../shared-assets/agent-config.js';
 import * as P from '../track-assets/track-pipeline.js';
+import { videosForApprover } from './_video-review.js';
 import { formBody, FORM_ACTION, isUrl, codeKey, CODE_RE } from '../track-assets/brochure-flow.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -721,14 +722,16 @@ async function listingLive(db, user, body) {
 async function listingQueue(db, user) {
   const stages = await stagesOf(db, user.tenantId);
   const st = stageOfKey(stages, 'for_approval');
-  if (!st) return json({ ok: true, listings: [] });
+  // Video drafts waiting for this admin's approval (api/_video-review.js): one read, top of My Day.
+  const videos = await videosForApprover(db, user).catch(e => { console.error('video reviews for My Day:', e.message); return []; });
+  if (!st) return json({ ok: true, listings: [], videos });
   const q = await db.collection('listings').where('tenantId', '==', user.tenantId).where('stageId', '==', st.id).get();
   const list = q.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => ((a.adminApproval && a.adminApproval.sentAt) || 0) - ((b.adminApproval && b.adminApproval.sentAt) || 0))
     .map(x => ({ id: x.id, title: x.title || '', location: x.location || '', config: x.config || '', askingPrice: x.askingPrice || '', deal: x.deal || '', propertyCode: x.propertyCode || '',
       photosLink: x.photosLink || '', agentEmail: x.agentEmail || '', agentName: x.agentName || '', sentAt: (x.adminApproval && x.adminApproval.sentAt) || x.stageChangedAt || 0,
       note: (x.adminApproval && x.adminApproval.note) || '', brochure: brochureOf(x, null).state, duplicateOf: Array.isArray(x.duplicateOf) ? x.duplicateOf : [],
       ownerInformed: !!x.ownerInformed, ownerApproved: !!x.ownerApproved }));
-  return json({ ok: true, listings: list });
+  return json({ ok: true, listings: list, videos });
 }
 
 // ── The sheet sync creating a property whose code a listing reserved (its brochure's Inventory row

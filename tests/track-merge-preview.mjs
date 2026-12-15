@@ -139,7 +139,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 950 }], ['pho
   ok('What differed is on record as a note', after.hist.some(t => /From the merged card “Chamiers Road”: Title: Chamiers Road · Location: Chamiers Road/.test(t)), JSON.stringify(after.hist));
   ok('The note count covers both cards', k.noteCount === 2 && /₹30 Cr|From the merged card/.test((k.lastNote || {}).text || ''), JSON.stringify([k.noteCount, k.lastNote]));
   await page.screenshot({ path: `${OUT}/${name}-after.png` });
-  const panel = await page.$eval('#dpBody', el => el.textContent.replace(/\s+/g, ' '));
+  const panel = await page.$eval('#dp', el => el.textContent.replace(/\s+/g, ' '));   // the owner is in the card page header
   ok('The panel shows the kept card, with Sandhya and no duplicate banner', /Sandhya/.test(panel) && !(await page.$('.tk-dupe')), panel.slice(0, 160));
   await page.context().close();
 }
